@@ -757,7 +757,7 @@
         const form=document.getElementById('taskCreateForm');if(form){const wrap=element('fieldset',undefined,form);wrap.style.cssText='margin:14px 0;border:1px solid var(--border-color);border-radius:8px;padding:12px';element('legend','Recurrence',wrap);const sub=document.getElementById('subtaskBuilderList')?.parentElement;if(sub?.parentElement)sub.parentElement.insertBefore(wrap,sub);createControl=scheduleForm(wrap,undefined,true);proButton('Study recurrence',wrap,async()=>{const r=await window.TaskitatorStudy?.open({title:document.getElementById('taskTitleInput')?.value||''});if(r?.status==='pro_required')window.TaskitatorNotify(r.message);});}
         const nav=document.querySelector('.sidebar nav')||document.querySelector('nav');if(nav){const b=button('Recurring tasks',nav,overview);if(window.TaskitatorIcons&&nav.id==='drawerNavLinks')b.insertAdjacentHTML('afterbegin',window.TaskitatorIcons.icon('recurring')+' ');else b.textContent='↻ Recurring tasks';}
     });
-    window.TaskitatorRecurrenceUI={state,save,persist,attachCreated,validCreate,bindTask,applyEdit,resetCreate:()=>createControl?.reset(),overview};
+    window.TaskitatorRecurrenceUI={state,save,persist,attachCreated,validCreate,bindTask,applyEdit,resetCreate:()=>createControl?.reset(),createConfig:()=>createControl?.get()||null,overview};
 })();
 
 // <<< MODULE_END: recurrence-ui.js >>>
@@ -2033,7 +2033,7 @@ window.TaskitatorComponents = Object.freeze({
             {const E = window.TaskitatorEarly, row = document.getElementById('editEarlyTaskRow'), input = document.getElementById('editEarlyTaskDate'), clearBtn = document.getElementById('editEarlyTaskClear');
             if (E && row && input) {
                 const list = host.tasks?.getAll?.() || [], by = E.index(list.length ? list : [task]), today = host.clock.today(), due = E.dueOf(by, task);
-                const eligible = task.status === 'active' && !task.recurrence_series_id && !task.smart_early_date && !!due && due > today;
+                const eligible = task.status === 'active' && !task.recurrence_series_id && !task.smart_early_date && !task.deadline && !!due && due > today;
                 row.hidden = !eligible;
                 input.min = today; input.max = due ? E.addDays?.(due, -1) || '' : '';
                 input.value = eligible && task.early_date && E.appearance(by, task, today) ? task.early_date : '';
@@ -2170,6 +2170,7 @@ window.TaskitatorComponents = Object.freeze({
                 btn.hidden = !(cannotModifyLocked && task.status === 'active' && undated);
                 btn.onclick = () => { editAssignToday = true; if (editTaskDueDate) editTaskDueDate.value = host.clock.today(); btn.hidden = true; window.TaskitatorNotify('Due today. Save to apply. Changing it again needs Emergency Bypass.', 'info'); };
             }}
+            window.TaskitatorDeadlineUI?.setup('edit', task, null); // Phase 7.8
             if (editTaskCriteria) {
                 editTaskCriteria.disabled = cannotModifyLocked;
                 editTaskCriteria.value = task.raw_proof_criteria || task.proof_criteria || '';
@@ -2247,6 +2248,7 @@ window.TaskitatorComponents = Object.freeze({
             if (dueIn) {
                 dueIn.value = (host.view.current() === 'today') ? host.clock.today() : '';
             }
+            window.TaskitatorDeadlineUI?.setup('create', null, parentId || null); // Phase 7.8
 
             const bonusCheckbox = document.getElementById('bonusTaskCheckbox');
             createModalIsBonus = false;
@@ -3344,6 +3346,7 @@ window.TaskitatorComponents = Object.freeze({
 
                     // Phase 6.1.1: AI audit excludes Bonus and Dynamic Bonus; Bonus excludes Dynamic Bonus.
                     if (isAi && isBonus) { window.TaskitatorNotify('An AI-audited task can’t be bonus work. Uncheck Bonus or the AI audit.'); return; }
+                    {const why = window.TaskitatorDeadlineUI?.check('create', { audited: isAi }); if (why) { window.TaskitatorNotify(why); return; }} // Phase 7.8
                     let dynamicBonus = window.TaskitatorDynamicBonusUI?.value('create') === true && !isBonus && !isAi;
                     if (dynamicBonus) {
                         const required = [...(document.getElementById('subtaskBuilderList')?.querySelectorAll('.subtask-input-title') || [])].filter(i => i.value.trim() && !i.value.includes('$$')).length;
@@ -3389,6 +3392,7 @@ window.TaskitatorComponents = Object.freeze({
                     };
                     {const sc = window.TaskitatorStatusCountUI?.value('create'); if (sc !== undefined) newTask.status_count = sc;}
                     if (dynamicBonus) newTask.dynamic_bonus = true;
+                    window.TaskitatorDeadlineUI?.apply('create', newTask); // Phase 7.8
 
                     if (dpValue('create')) {
                         const dpEnt = await dpEntitlement();
@@ -3556,6 +3560,7 @@ window.TaskitatorComponents = Object.freeze({
                         dynamicBonusAfter = true;
                     }
                     if (willBeBonus || auditedAfter) dynamicBonusAfter = false;
+                    {const why = window.TaskitatorDeadlineUI?.check('edit', { audited: auditedAfter }); if (why) { window.TaskitatorNotify(why + ' ' + (window.TaskitatorI18n?.translateText?.('Nothing was saved.') || 'Nothing was saved.')); return; }}
                     const { cleanTitle, varMap } = SmartCriteriaEngine.parseTitle(rawEditedTitle);
 
                     const editTaskParentSelect = document.getElementById('editTaskParentSelect');
@@ -3691,6 +3696,7 @@ window.TaskitatorComponents = Object.freeze({
                         task.proof_criteria = willBeAiLocked ? finalEditedCriteria : '';
                         task.raw_proof_criteria = willBeAiLocked ? editedCriteriaRaw : '';
                     }
+                    window.TaskitatorDeadlineUI?.apply('edit', task); // Phase 7.8: deadline + planned day inside it
                     
                     // Phase 6.1.2: Early task from the task panel. An invalid date is skipped with a message; the rest still saves.
                     {const E = window.TaskitatorEarly, input = document.getElementById('editEarlyTaskDate'), row = document.getElementById('editEarlyTaskRow');

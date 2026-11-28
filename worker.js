@@ -1,6 +1,7 @@
 import { universeCommunity } from './uni/universe-community.js';
 import './pro/smart-study.js';
 import './pro/early-bonus.js';
+import './pro/deadline.js';
 import './pro/status-count.js';
 import './pro/study-manage.js';
 import './pro/criteria-edit.js';
@@ -2573,6 +2574,10 @@ export class TaskitatorSync {
                     if (body.dynamic_bonus_schema !== 1 && previous?.recurrence_state?.series?.some(s => s.nodes?.some(n => n.task?.dynamic_bonus === true))) {
                         throw new HTTPError(428, 'Refresh Taskitator on this device before syncing tasks that use Dynamic Bonus.');
                     }
+                    // Phase 7.8: deadlines (rules for every task; Pro to add or change one; the freeze on AI-locked/shielded tasks is in guardSync).
+                    {const D=globalThis.TaskitatorDeadline,day=logicalDate(Date.now(),dayHour(previous?.settings)),bad=D.guard(previous,snapshot,day);
+                    if(bad.length)throw Object.assign(new HTTPError(403,bad[0].message),{code:bad[0].code,rejected:bad.map(b=>({id:b.id,code:b.code,message:b.message,related:[]}))});}
+                    await this.protection.guardDeadline(tx,identity.userId,previous,snapshot,dynamicRefreshError,clientOf(identity));
                     await this.protection.guardSync(tx,identity.userId,previous,snapshot);
                     try { Recurrence.reconcile(snapshot); }
                     catch (err) { throw new HTTPError(400, err.message); }
@@ -2594,6 +2599,7 @@ export class TaskitatorSync {
                     await this.collab.locks.guardPush(tx,identity.userId,previous,snapshot); // Phase 7.7: accepted collab copies stay until released
                     globalThis.TaskitatorEarly.apply(snapshot);
                     globalThis.TaskitatorSmartStudy.apply(snapshot,previous);
+                    globalThis.TaskitatorDeadline.stamp(previous,snapshot,logicalDate(Date.now(),dayHour(previous?.settings||snapshot.settings))); // Phase 7.8: server-owned Hard penalty day
                     // Breaks are changed only through /breaks. Sync keeps the stored copy, so a stale or
                     // modified device cannot erase a system lock, edit a schedule or restore spent allowance.
                     snapshot.today_breaks = globalThis.TaskitatorBreaks.normalize(previous?.today_breaks || {}, null);

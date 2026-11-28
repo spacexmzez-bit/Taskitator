@@ -412,6 +412,7 @@ window.TaskitatorAgent = (() => {
                     title: t.title,
                     parent_id: t.parent_id || null,
                     due_date: t.due_date || '',
+                    ...(t.deadline ? { deadline: t.deadline, deadline_mode: t.deadline_mode === 'hard' ? 'hard' : 'normal' } : {}),
                     ai_locked: Boolean(t.ai_locked),
                     status: t.status
                 }))
@@ -468,6 +469,10 @@ window.TaskitatorAgent = (() => {
                 };
             }
 
+            // Phase 7.8: a deadlined task's planned day stays between today and the deadline. Copilot can't set deadlines.
+            if (args.due_date !== undefined && window.TaskitatorDeadline?.has(task) && !window.TaskitatorDeadline.fits(task, args.due_date.trim(), getAppTodayStr())) {
+                return { status: 'error', error: `Task "${task.title}" has a deadline (${task.deadline}). Its due date must be between today and the deadline.` };
+            }
             if (args.title !== undefined) task.title = args.title.trim();
             if (args.due_date !== undefined) task.due_date = args.due_date.trim();
             if (args.description !== undefined) task.description = args.description.trim();
@@ -1646,6 +1651,8 @@ window.TaskitatorApp = (() => {
                     t.is_bonus = false;
                 }
             });
+            // Phase 7.8: an unfinished deadlined task whose planned day passed moves to today until its deadline.
+            if (window.TaskitatorDeadline?.roll(tasks, getAppTodayStr())) dirty = true;
             if (dirty) {
                 localStorage.setItem(TASKS_KEY, JSON.stringify(tasks));
             }
@@ -3354,6 +3361,9 @@ window.TaskitatorApp = (() => {
                     main.appendChild(cbBadge);
                 }
 
+                // Phase 7.8: own deadline (inherited ones show on the parent).
+                {const dl = window.TaskitatorDeadlineUI?.badge(task, todayStr); if (dl) main.appendChild(dl);}
+
                 const allDesc = allChildrenMap.get(task.id);
                 if (allDesc && allDesc.length > 0) {
                     const doneKidsCount = allDesc.filter(k => k.status === 'completed').length;
@@ -3456,6 +3466,7 @@ window.TaskitatorApp = (() => {
         const countText = document.getElementById('overdueTasksCountText');
         if (overdueBar && countText) {
             const overdueTasks = tasks.filter(t => t.status === 'active' && t.due_date && /^\d{4}-\d{2}-\d{2}$/.test(t.due_date) && t.due_date < todayStr);
+            window.TaskitatorDeadlineUI?.banner(tasks, todayStr, overdueBar); // Phase 7.8: late Hard deadline
             if (overdueTasks.length > 0) {
                 overdueBar.style.display = 'flex';
                 countText.textContent = `${overdueTasks.length} overdue task${overdueTasks.length > 1 ? 's' : ''}`;
@@ -3661,6 +3672,8 @@ window.TaskitatorApp = (() => {
     }
 
     function renderUnifiedView() {
+        // Phase 7.8: the app may stay open past midnight; keep deadlined tasks on today.
+        if (window.TaskitatorDeadline?.roll(tasks, getAppTodayStr())) { try { localStorage.setItem(TASKS_KEY, JSON.stringify(tasks)); } catch (e) {} }
         renderUnifiedTaskTree();
         updatePullTomorrowBtn();
         renderCompletedModalList();
@@ -3970,7 +3983,7 @@ window.TaskitatorApp = (() => {
                 const targetDate = document.getElementById('batchDueDateInput')?.value || '';
                 const todayStr = getAppTodayStr();
                 const isBypass = isBypassActiveSafe();
-                let protectedCount = 0;
+                let protectedCount = 0, deadlineCount = 0;
 
                 if (document.getElementById('batchEarlyToggle')?.checked) {
                     // Early bonus: the due date is untouched; the chosen date becomes an extra optional appearance.
@@ -3991,6 +4004,11 @@ window.TaskitatorApp = (() => {
                     const t = tasks.find(x => x.id === id);
                     if (!t) return;
 
+                    // Phase 7.8: a deadlined task moves only between today and its deadline (AI-locked ones too).
+                    if (window.TaskitatorDeadline?.has(t)) {
+                        if (window.TaskitatorDeadline.fits(t, targetDate, todayStr)) t.due_date = targetDate; else deadlineCount++;
+                        return;
+                    }
                     if (t.ai_locked && t.due_date && t.due_date < todayStr && !isBypass) {
                         protectedCount++;
                         return;
@@ -4005,6 +4023,10 @@ window.TaskitatorApp = (() => {
 
                 if (protectedCount > 0) {
                     window.TaskitatorNotify(`Due dates updated. ${protectedCount} overdue AI-locked task(s) were protected from postponement (requires proof or Emergency Bypass).`);
+                }
+                if (deadlineCount > 0) {
+                    const tr = s => window.TaskitatorI18n?.translateText?.(s) || s;
+                    window.TaskitatorNotify(tr(`${deadlineCount} task(s) with a deadline were skipped: their planned day must stay between today and the deadline.`));
                 }
             });
         }
@@ -4109,7 +4131,8 @@ window.TaskitatorApp = (() => {
             if (box) box.hidden = !(window.TaskitatorStudyManage?.plansWithOverdue?.(tasks, todayStr)?.size > 0);
             const link = document.getElementById('reschedulePlansLink');
             if (link && !link.dataset.bound) { link.dataset.bound = '1'; link.addEventListener('click', () => rescheduleModal?.classList.remove('open')); }}
-            const overdueAiTasks = tasks.filter(t => t.ai_locked && t.status === 'active' && t.due_date && t.due_date < todayStr);
+            // Phase 7.8: a task whose deadline passed stays overdue; it moves only by editing its deadline.
+            const overdueAiTasks = tasks.filter(t => t.ai_locked && t.status === 'active' && t.due_date && t.due_date < todayStr && !window.TaskitatorDeadline?.has(t));
             
             const gateBanner = document.getElementById('rescheduleAiLockGateBanner');
             const formGroup = document.getElementById('rescheduleFormGroupContainer');
@@ -4145,7 +4168,7 @@ window.TaskitatorApp = (() => {
 
                 if (bulkRescheduleMode === 'ai_rollover') {
                     tasks.forEach(t => {
-                        if (t.ai_locked && t.status === 'active' && t.due_date && t.due_date < todayStr) {
+                        if (t.ai_locked && t.status === 'active' && t.due_date && t.due_date < todayStr && !window.TaskitatorDeadline?.has(t)) {
                             t.due_date = todayStr;
                             dirty = true;
                         }
@@ -4157,12 +4180,15 @@ window.TaskitatorApp = (() => {
                         window.TaskitatorNotify('Please select a valid future date or today.');
                         return;
                     }
+                    let passed = 0;
                     tasks.forEach(t => {
                         if (!t.ai_locked && t.status === 'active' && t.due_date && t.due_date < todayStr) {
+                            if (window.TaskitatorDeadline?.has(t)) { passed++; return; }
                             t.due_date = targetDate;
                             dirty = true;
                         }
                     });
+                    if (passed) window.TaskitatorNotify((window.TaskitatorI18n?.translateText?.(`${passed} task(s) whose deadline passed were not moved. Edit or remove their deadline to move them.`)) || `${passed} task(s) whose deadline passed were not moved. Edit or remove their deadline to move them.`);
                 }
 
                 if (dirty) {

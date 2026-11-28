@@ -713,6 +713,7 @@ export class TaskProtection {
                     priority_rank:snapshot.settings?.priorities?.find?.(p=>p.id===t.priority_id)?.rank||3,...(t.mrstudy_binding?{mrstudy_binding:t.mrstudy_binding}:{})});
             }
             snapshot.completed_audit_ledger=snapshot.completed_audit_ledger.slice(-200);
+            globalThis.TaskitatorDeadline?.stampIds(tasks,[...changed],globalThis.TaskitatorDeadline.logicalDay(Date.now(),snapshot.settings)); // Phase 7.8: late Hard deadline
             globalThis.TaskitatorSmartStudy?.apply(snapshot,smartBefore,Date.now(),{ids,submittedAt:a.submitted_at||a.created_at});
             globalThis.TaskitatorRecurrence.reconcile(snapshot);
             const version=await this.service.writeTaskSnapshot(tx,account,snapshot);
@@ -759,10 +760,13 @@ export class TaskProtection {
             return result;
         };
         // Effective due date: the task's own date, else the nearest dated ancestor (matches evaluateStatus).
+        // Phase 7.8: when that task has a deadline, the commitment is the deadline (the planned day may move inside it).
+        const DL=globalThis.TaskitatorDeadline;
         const effectiveDue=(task,byId)=>{
             const seen=new Set();
             while(task&&!seen.has(task.id)){
                 seen.add(task.id);
+                if(DL?.has(task))return task.deadline;
                 const due=typeof task.due_date==='string'?task.due_date.trim().toLowerCase():'';
                 if(due)return due;
                 task=byId.get(task.parent_id);
@@ -804,7 +808,7 @@ export class TaskProtection {
                 // The later date may come from an ancestor: report every ancestor whose due date changed too.
                 const related=[];
                 for(let t=map.get(current.parent_id),n=0;t&&n<50;t=map.get(t.parent_id),n++)
-                    if((prevMap.get(t.id)?.due_date??null)!==(t.due_date??null))related.push(t.id);
+                    if((prevMap.get(t.id)?.due_date??null)!==(t.due_date??null)||(prevMap.get(t.id)?.deadline??null)!==(t.deadline??null))related.push(t.id);
                 throw Object.assign(fail(403,'REQUIREMENTS_LOCKED','A protected task cannot be moved to a later date, directly or through its parent, without Emergency Bypass.'),{related});
             }
             if(shielded&&current&&!old.is_bonus&&current.is_bonus)throw fail(403,'SHIELD_REQUIRED','Required work protected by a shield cannot become bonus work.');
@@ -818,7 +822,7 @@ export class TaskProtection {
             if(old.smart_early_date&&current&&current.due_date!==old.due_date)throw fail(403,'SMART_DATE_LOCKED','Early Appearance dates are fixed. An unfinished early opportunity expires automatically.');
             if(protectedTask(old)&&old.status!=='trash'){
                 if(!current || current.status!==old.status || !protectedTask(current))throw fail(403,'PROOF_REQUIRED','Protected task completion, removal or reopening requires server authorization or Emergency Bypass.');
-                const locked=['title','raw_title','due_date','proof_criteria','raw_proof_criteria','original_proof_criteria','reference_id','reference_inline_data','ai_locked','require_ai_proof'];
+                const locked=['title','raw_title','due_date','proof_criteria','raw_proof_criteria','original_proof_criteria','reference_id','reference_inline_data','ai_locked','require_ai_proof','deadline','deadline_mode'];
                 const edited=edits.has(old.id);
                 for(const field of locked){
                     if(edited&&EDIT_FIELDS.includes(field))continue;
@@ -826,6 +830,8 @@ export class TaskProtection {
                     if(field==='reference_inline_data'&&!old.reference_inline_data&&!old.reference_id&&current.reference_inline_data)continue;
                     // Phase 6.1.1: Assign to today. An undated protected task may gain today's date (nothing else).
                     if(field==='due_date'&&!String(old.due_date??'').trim()&&effectiveDue(old,prevMap)===''&&(current.due_date==='today'||current.due_date===logicalToday()))continue;
+                    // Phase 7.8: a deadlined task's planned day may move up to its (unchanged) deadline.
+                    if(field==='due_date'&&DL?.has(old)&&(current.deadline??null)===old.deadline&&(current.due_date==='today'||(DL.validDay(current.due_date)&&current.due_date<=old.deadline)))continue;
                     if(JSON.stringify(stable(old[field]??null))!==JSON.stringify(stable(current[field]??null)))throw fail(403,'REQUIREMENTS_LOCKED','Protected requirements cannot change without Emergency Bypass.');
                 }
                 if(old.reference_id && JSON.stringify(stable(previous.recurrence_state?.reference_files?.[old.reference_id]??null))!==JSON.stringify(stable(next.recurrence_state?.reference_files?.[old.reference_id]??null)))
@@ -833,6 +839,8 @@ export class TaskProtection {
             }
             if(old.strict_prerequisites){
                 if(!current||!current.strict_prerequisites)throw fail(403,'SHIELD_REQUIRED','The task shield requires Emergency Bypass to remove.');
+                // Phase 7.8: a shielded task keeps its deadline (the planned day may still move inside it).
+                if((old.deadline??null)!==(current.deadline??null)||(old.deadline_mode??null)!==(current.deadline_mode??null))throw fail(403,'DEADLINE_LOCKED','A shielded task\'s deadline can\'t be added, changed or removed without Emergency Bypass.');
                 if(old.status==='active'&&current.status==='completed'&&branch(next.tasks,current.id).some(c=>c.id!==current.id&&!nextBonus.has(c.id)&&c.status!=='completed'))throw fail(403,'CHILDREN_REQUIRED','Complete required subtasks first.');
             }
           }catch(e){
@@ -868,6 +876,16 @@ export class TaskProtection {
             if(typeof now!=='string'||!now||now.length>64||!valid.has(now))
                 throw fail(400,'INVALID_DYNAMIC_PRIORITY','Dynamic Priority must target one of your existing priorities.');
         }
+    }
+    // Phase 7.8: adding or changing a deadline needs Pro. Removing one, moving the planned day and finishing stay free,
+    // so deadlines keep working after Pro ends. Only the tasks concerned are reverted on the device.
+    async guardDeadline(tx,account,previous,next,refreshError=null,client='web'){
+        const ids=globalThis.TaskitatorDeadline?.edits(previous,next)||[];
+        if(!ids.length)return;
+        if(refreshError)throw refreshError;
+        if(await this.proActive(tx,account,client))return;
+        const message='Deadlines need an active Taskitator Pro license. Existing deadlines keep working and can be removed.';
+        throw Object.assign(fail(403,'PRO_REQUIRED',message),{rejected:ids.map(id=>({id,code:'PRO_REQUIRED',message,related:[]}))});
     }
     // Cached, signed Pro entitlement (no network). Fails closed.
     async proActive(tx,account,client='web'){

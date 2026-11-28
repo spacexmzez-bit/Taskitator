@@ -1,6 +1,6 @@
 // File: sw.js
 // Taskitator Service Worker
-const CACHE_NAME = 'taskitator-phase4-v82';
+const CACHE_NAME = 'taskitator-phase4-v83';
 
 self.addEventListener('message', event => {
     if (event.data?.type === 'TASKITATOR_SECURITY_VERSION') {
@@ -34,7 +34,9 @@ const STATIC_ASSETS = [
     './pro/labels.js',
     './pro/study-import.js',
     './pro/early-move.js',
+    './pro/deadline.js',
     './pro/status-count.js',
+    './deadline-ui.js',
     './pro/study-manage.js',
     './pro/criteria-edit.js',
     './date-filter.js',

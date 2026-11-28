@@ -11,6 +11,7 @@ function reason(by,task,early,today){
  if(!task||task.status!=='active')return 'Only active tasks can be shown early.';
  if(task.recurrence_series_id)return 'Recurring tasks cannot be shown early.';
  if(task.smart_early_date)return 'Already shown early by Early Appearance.';
+ if(task.deadline)return 'Tasks with a deadline can already be done any day before it.'; // Phase 7.8
  if(!date(early))return 'Choose a valid date.';
  if(early<today)return 'The early date cannot be in the past.';
  const due=dueOf(by,task);

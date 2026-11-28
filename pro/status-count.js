@@ -6,6 +6,8 @@
              status_bonus_count.
    limited : only AI-locked tasks count. Bonus tasks never count.
    AI-locked tasks always count. Undated tasks never count (Phase 6.1.1).
+   Phase 7.8: deadlined tasks are due today until their deadline passes; a late Hard deadline locks the day it was
+   finished on (pro/deadline.js).
    Phase 7.7: a collab task copy whose owner set a phone lock (collab_link.phone) always counts, like AI-locked tasks:
    its assignee agreed to it.
    Bonus = is_bonus, or Dynamic Bonus (dynamic_bonus) once every required descendant is done and at least one
@@ -63,6 +65,9 @@ function counts(by,task,settings,bonus){
 }
 // Due now: "today", or today/overdue (own date, else nearest dated ancestor). Undated tasks are never due now.
 function dueNow(by,task,today){
+ // Phase 7.8: deadlines roll an unfinished task forward to today until the deadline passes (pro/deadline.js).
+ const D=root.TaskitatorDeadline;
+ if(D){const d=D.due(by,task,today);return d==='today'||(/^\d{4}-\d{2}-\d{2}$/.test(d)&&d<=today);}
  let due='',n=task;const seen=new Set();
  while(n&&!seen.has(n)){seen.add(n);const d=typeof n.due_date==='string'?n.due_date.trim().toLowerCase():'';if(d){due=d;break;}n=by.get(n.parent_id);}
  if(!due)return false;
@@ -72,11 +77,15 @@ function dueNow(by,task,today){
 // (status_bonus_count on, and not Limited). AI-locked tasks always lock.
 function pending(tasks,today,settings){
  const by=index(tasks),bonus=bonusIds(tasks),withBonus=mode(settings)!=='limited'&&bonusCount(settings);
+ if(penalty(tasks,today))return true;
  return (tasks||[]).some(t=>!t||typeof t!=='object'||(t.status==='active'&&dueNow(by,t,today)&&(forced(t)||withBonus||!bonus.has(t.id))));
 }
 // Does any active due task count under the record's settings?
+// Phase 7.8: a Hard deadline finished late keeps the phone locked for the rest of the day it was finished on.
+const penalty=(tasks,today)=>Boolean(root.TaskitatorDeadline?.penalty(tasks,today));
 function unfinished(tasks,settings,today){
  const by=index(tasks),bonus=bonusIds(tasks);
+ if(penalty(tasks,today))return true;
  return (tasks||[]).some(t=>!t||typeof t!=='object'||(t.status==='active'&&dueNow(by,t,today)&&counts(by,t,settings,bonus)));
 }
 // Worker: which parts of this change loosen the phone lock? Tightening and creating tasks unchecked are always fine.

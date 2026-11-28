@@ -6481,3 +6481,20 @@ html[data-motion] .race-badge{transition:none}
 .collab-badge{text-decoration:none;border-color:color-mix(in srgb,var(--primary) 60%,transparent)!important}
 .tk-inline-ic{display:inline-flex;vertical-align:-2px;margin-inline-end:4px}.tk-inline-ic .tk-ic{width:14px;height:14px}
 .race-fab .tk-inline-ic{margin:0}.race-fab .tk-inline-ic .tk-ic{width:22px;height:22px}
+
+/* Phase 7.8: deadlines (deadline-ui.js) */
+.dl-box{margin-top:10px;padding:8px 10px;border:1px dashed var(--border-color);border-radius:10px;display:grid;gap:6px}
+.dl-box[hidden],.dl-fields[hidden],.dl-hint[hidden],.dl-note[hidden]{display:none}
+.dl-toggle{display:flex;align-items:center;gap:8px;cursor:pointer;font-weight:700;margin:0}
+.dl-toggle .pro-feature-pill{margin-inline-start:auto}
+.dl-fields{display:grid;gap:6px}
+.dl-date{display:flex;align-items:center;gap:8px;margin:0;font-size:.86rem}.dl-date input{flex:1;min-width:0}
+.dl-modes{display:flex;flex-wrap:wrap;gap:12px}.dl-mode{display:inline-flex;align-items:center;gap:6px;margin:0;font-size:.86rem;cursor:pointer}
+.dl-help,.dl-note{color:var(--text-muted);font-size:.75rem;display:block}
+.dl-hint{color:#fbbf24;font-size:.75rem;display:block}
+.dl-badge{background:color-mix(in srgb,#0ea5e9 14%,var(--card-bg));border-color:color-mix(in srgb,#0ea5e9 60%,var(--border-color));color:var(--text-color)}
+.dl-badge.is-hard{border-color:#f97316;color:#fdba74}
+.dl-badge.is-late{border-color:#ef4444;color:#fca5a5}
+.dl-penalty{display:flex;align-items:center;gap:6px;margin:8px 0;padding:8px 12px;border:1px solid #ef4444;border-radius:10px;background:color-mix(in srgb,#ef4444 12%,var(--card-bg));font-size:.85rem;font-weight:600}
+.dl-penalty[hidden]{display:none}
+.dl-mode input:disabled+span{opacity:.55}.dl-mode input:disabled:checked+span{opacity:1;font-weight:800}

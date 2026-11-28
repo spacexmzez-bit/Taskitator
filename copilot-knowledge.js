@@ -12,14 +12,15 @@
 
     const TASKS = [
         'Today = tasks due today or overdue (undated never show). General = every active task as a tree.',
-        '+ New task: title required; optional description, project, priority, tags, due date, Repeat, Shield, Bonus, Dynamic options, AI proof, Quick Subtasks. Draft parks it (not a task, no lock). Tap a task → Task Details → Save Changes.',
+        '+ New task: title required; optional description, project, priority, tags, due date, deadline, Repeat, Shield, Bonus, Dynamic options, AI proof, Quick Subtasks. Draft parks it (no lock). Tap a task → Task Details → Save Changes.',
         'Title shortcuts + space: !name or !N (Nth priority from the top), #Project, @tag, $$ bonus; typing ! # @ shows a pick list.',
-        'Subtasks: type + Enter; "$$" marks bonus. Bonus = optional, never blocks its parent. Shield (irreversible): parent completes only after its required subtasks.',
+        'Subtasks: type + Enter; "$$" = bonus (optional, never blocks its parent). Shield (irreversible): parent completes only after its required subtasks.',
         'AI-locked (irrevocable): proof criteria; completing opens proof upload (1–5 JPG/PNG/WebP/PDF), 7/10 passes, every review costs AI usage. Rename, delete, postpone when overdue or reopen need Emergency Bypass. You cannot create, approve or complete these.',
         'Complete: tap the circle, 10 s Undo. A top-level task trashes its unprotected unfinished subtasks; reopening (same day) restores them.',
-        'Overdue banner → Reschedule to date (AI tasks: Bring AI Tasks to Today). Filter (project, priority, tag, date, AND/OR), ⇅ sort, Multiselect (tags, priority, due, bonus, phone lock, delete; Pro batch review). Early task = optional on an earlier day, due date kept. Repeat: next copy appears when the current one is completed or deleted.',
-        'Points strip above the list: points by priority (top level 5 … 1), max 150 a day, ranks Seedling → Legend; streak = days in a row with a counted finished task; free days (default weekend) earn nothing and never break it; "Make today required" once per free day (earlier finishes don\'t count). Streak counting mode: Settings → Day & week.',
-        'Header: Breaks (one daily allowance; each day Scheduled or Flexible), Scratchpad (timed note), Focus timer, Emergency bypass (15 min, 4 a week).'
+        'Overdue banner → Reschedule (AI tasks: Bring AI Tasks to Today). Filter (project, priority, tag, date, AND/OR), ⇅ sort, Multiselect (tags, priority, due, bonus, phone lock, delete; Pro batch review). Early task = optional on an earlier day. Repeat: next copy appears when the current one is done or deleted.',
+        'Points strip: points by priority (top level 5 … 1), max 150 a day, ranks Seedling → Legend; streak = days in a row with a counted finished task; free days (default weekend) never break it; "Make today required" once per free day. Streak mode: Settings → Day & week.',
+        'Header: Breaks (one daily allowance; each day Scheduled or Flexible), Scratchpad (timed note), Focus timer, Emergency bypass (15 min, 4 a week).',
+        'Deadline (Pro): do it any day up to it; unfinished moves to tomorrow, overdue only after it. Hard (needs AI proof): late days and the late finish day lock the phone. You can\'t set deadlines.'
     ].join('\n');
 
     const PAGES = {
