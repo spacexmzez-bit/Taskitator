@@ -5561,7 +5561,7 @@ html[data-tier="pro"] .copilot-model-chip::before { content: '\25C6\00A0'; color
 .dump-note-locked .dump-note-body { margin: 0; min-width: 0; overflow-wrap: anywhere; unicode-bidi: plaintext; }
 .early-edit-note { display: block; margin-top: 6px; font-size: .78rem; color: var(--text-muted); }
 
-/* ---------- Study recurrence dialog ---------- */
+/* ---------- Study plans dialog ---------- */
 .study-dialog { width: min(94vw, 760px); max-height: 88vh; overflow: auto; box-sizing: border-box; padding: 22px; background: var(--card-bg); color: var(--text-color); border: 1px solid var(--border-color); border-radius: 18px; box-shadow: 0 18px 50px rgba(0,0,0,.5); }
 .study-dialog::backdrop { background: rgba(0,0,0,.6); }
 .study-dialog h2 { margin: 0; font-size: 1.2rem; color: var(--primary); }
@@ -6498,3 +6498,31 @@ html[data-motion] .race-badge{transition:none}
 .dl-penalty{display:flex;align-items:center;gap:6px;margin:8px 0;padding:8px 12px;border:1px solid #ef4444;border-radius:10px;background:color-mix(in srgb,#ef4444 12%,var(--card-bg));font-size:.85rem;font-weight:600}
 .dl-penalty[hidden]{display:none}
 .dl-mode input:disabled+span{opacity:.55}.dl-mode input:disabled:checked+span{opacity:1;font-weight:800}
+
+/* Phase 7.11: create a task from a calendar day (tablet and desktop) */
+.calendar-cell { position: relative; }
+.cal-cell-add { position: absolute; top: 2px; inset-inline-end: 2px; width: 22px; height: 22px; border-radius: 50%; border: 1px solid var(--border-color); background: var(--card-bg); color: var(--text-color); font-size: 0.95rem; line-height: 1; padding: 0; cursor: pointer; opacity: 0; transition: opacity .12s; }
+.calendar-cell:hover .cal-cell-add, .calendar-cell.selected .cal-cell-add, .cal-cell-add:focus-visible { opacity: 1; }
+.calendar-cell.empty .cal-cell-add { display: none; }
+@media (hover: none) and (max-width: 600px) { .calendar-cell:not(.selected) .cal-cell-add { display: none; } }
+.cal-add-btn { margin-inline-start: auto; }
+@media (max-width: 600px) { .cal-add-btn { padding: 4px 8px; } }
+
+/* Phase 7.12: Calendar / Unassigned tabs and dimmed tree cards */
+.cal-tabs { margin-top: 0; }
+.cal-tabs .tk-tab { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.cal-pane-note { color: var(--text-muted); font-size: 0.82rem; margin: 0 0 10px; }
+.cal-pane.cal-from-right { animation: calPaneInRight .22s ease both; }
+.cal-pane.cal-from-left { animation: calPaneInLeft .22s ease both; }
+@keyframes calPaneInRight { from { opacity: 0; transform: translateX(18px); } to { opacity: 1; transform: none; } }
+@keyframes calPaneInLeft { from { opacity: 0; transform: translateX(-18px); } to { opacity: 1; transform: none; } }
+[dir="rtl"] .cal-pane.cal-from-right { animation-name: calPaneInLeft; }
+[dir="rtl"] .cal-pane.cal-from-left { animation-name: calPaneInRight; }
+@media (prefers-reduced-motion: reduce) { .cal-pane.cal-from-right, .cal-pane.cal-from-left { animation: none; } }
+.cal-pane[hidden] { display: none; }
+.task-row.cal-dimmed { opacity: 0.55; }
+.task-row.cal-dimmed:hover { opacity: 0.85; }
+.cal-arrow { background: none; border: 0; color: var(--text-muted); cursor: pointer; font: inherit; padding: 0 6px; }
+.cal-hidden-group[hidden] { display: none; }
+.cal-parent-link { background: none; border: 0; color: var(--text-muted); cursor: pointer; font: inherit; font-size: 0.78rem; padding: 0 4px; text-decoration: underline; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cal-parent-link:hover { color: var(--text-color); }

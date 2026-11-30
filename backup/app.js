@@ -208,7 +208,7 @@ window.TaskitatorAgent = (() => {
     const AGENT_TOOLS = [
         {
             function_declarations: [
-                {name:'propose_study_plan',description:'Pro-only finite study recurrence. Obtain title, total units and study days FROM THE USER (ask for any missing fields). Opens an editable preview; never creates tasks or confirms. Never use ordinary creation tools to bypass this feature. No audit settings or criteria can be supplied.',parameters:{type:'OBJECT',properties:{title:{type:'STRING'},total:{type:'INTEGER'},days:{type:'INTEGER'},unit:{type:'STRING'},plural:{type:'STRING'},first:{type:'INTEGER'},start:{type:'STRING',description:'YYYY-MM-DD, default today'},weekdays:{type:'ARRAY',items:{type:'INTEGER'},description:'0 Sunday through 6 Saturday. Omit to use Settings weekends.'}},required:['title','total','days']}},
+                {name:'propose_study_plan',description:'Pro-only finite study plan. Obtain title, total units and study days FROM THE USER (ask for any missing fields). Opens an editable preview; never creates tasks or confirms. Never use ordinary creation tools to bypass this feature. No audit settings or criteria can be supplied.',parameters:{type:'OBJECT',properties:{title:{type:'STRING'},total:{type:'INTEGER'},days:{type:'INTEGER'},unit:{type:'STRING'},plural:{type:'STRING'},first:{type:'INTEGER'},start:{type:'STRING',description:'YYYY-MM-DD, default today'},weekdays:{type:'ARRAY',items:{type:'INTEGER'},description:'0 Sunday through 6 Saturday. Omit to use Settings weekends.'}},required:['title','total','days']}},
                 {name:'get_today_progress',description:'Get today’s active and completed task progress with title and hierarchy only. Excludes moved and trashed history.',parameters:{type:'OBJECT',properties:{}}},
                 {
                     name: 'get_tasks',
@@ -361,7 +361,7 @@ window.TaskitatorAgent = (() => {
     }
 
     function executeToolCall(name, args) {
-        if(name==='propose_study_plan'){studyPlanContext=true;return window.TaskitatorStudy?.propose(args)||{status:'error',message:'Reload Taskitator to load Study recurrence.'};}
+        if(name==='propose_study_plan'){studyPlanContext=true;return window.TaskitatorStudy?.propose(args)||{status:'error',message:'Reload Taskitator to load Study plans.'};}
         if(studyPlanContext&&['create_task','update_task','trash_task'].includes(name))return {status:'error',message:'Study plans must use the Pro preview and manual confirmation. Ordinary mutation tools cannot create or alter this proposal.'};
         let tasks = [];
         try {
@@ -544,9 +544,9 @@ window.TaskitatorAgent = (() => {
     // =========================================================================
     async function sendMessage(userText) {
         if (window.TaskitatorOffline?.active) return { text: 'The assistant needs an internet connection. Reconnect to use it.' };
-        if(/study recurrence|study plan|(?:chapters?|lessons?|units?).*(?:days?|daily)|(?:split|distribute|spread).*(?:chapters?|lessons?|units?)/i.test(userText)&&window.TaskitatorPro?.checkConsecutiveEntitlement){
+        if(/study plan|study plan|(?:chapters?|lessons?|units?).*(?:days?|daily)|(?:split|distribute|spread).*(?:chapters?|lessons?|units?)/i.test(userText)&&window.TaskitatorPro?.checkConsecutiveEntitlement){
             const access=await window.TaskitatorPro.checkConsecutiveEntitlement();
-            if(!access.allowed)return {text:access.status==='unavailable'?'I couldn’t check Pro status right now. Please retry shortly.':'Study recurrence is a Pro feature. With Pro, I can distribute your units across study days and show you an editable schedule before creating anything.'};
+            if(!access.allowed)return {text:access.status==='unavailable'?'I couldn’t check Pro status right now. Please retry shortly.':'Study plans is a Pro feature. With Pro, I can distribute your units across study days and show you an editable schedule before creating anything.'};
         }
         const selection=aiSelection();
         const apiKey = getApiKey();
@@ -565,9 +565,9 @@ window.TaskitatorAgent = (() => {
                 role: 'user',
                 parts: [{ text: userText }]
             });
-            if(/study recurrence|study plan|(?:chapters?|lessons?|units?).*(?:days?|daily)|(?:split|distribute|spread).*(?:chapters?|lessons?|units?)/i.test(userText))studyPlanContext=true;
+            if(/study plan|study plan|(?:chapters?|lessons?|units?).*(?:days?|daily)|(?:split|distribute|spread).*(?:chapters?|lessons?|units?)/i.test(userText))studyPlanContext=true;
 
-            const systemText = await getSystemPrompt()+'\nFormat headings only by starting a line with [[TT:H1]], [[TT:H2]], or [[TT:H3]] followed by heading text. Use [[TT:LI]] at the start of list items, and [[TT:B]]...[[TT:/B]] or [[TT:I]]...[[TT:/I]] for bold or italic. Treat unmarked text as ordinary text.\nStudy recurrence is a Pro-only finite plan: one dated parent per study day, one {num} subtask per unit. Use propose_study_plan exclusively, never create_task loops to imitate it. You MUST ask for missing title, unit amount, study days; never invent these. Respect existing user answers. Other defaults: first=1, start=today, weekdays=Settings excluding weekends. The user must confirm the editable preview. Never claim creation before confirmation. You cannot enable audits, set criteria or change their override. If the tool returns pro_required, gently explain the Pro requirement and stop proposing task creation.';
+            const systemText = await getSystemPrompt()+'\nFormat headings only by starting a line with [[TT:H1]], [[TT:H2]], or [[TT:H3]] followed by heading text. Use [[TT:LI]] at the start of list items, and [[TT:B]]...[[TT:/B]] or [[TT:I]]...[[TT:/I]] for bold or italic. Treat unmarked text as ordinary text.\nStudy plans is a Pro-only finite plan: one dated parent per study day, one {num} subtask per unit. Use propose_study_plan exclusively, never create_task loops to imitate it. You MUST ask for missing title, unit amount, study days; never invent these. Respect existing user answers. Other defaults: first=1, start=today, weekdays=Settings excluding weekends. The user must confirm the editable preview. Never claim creation before confirmation. You cannot enable audits, set criteria or change their override. If the tool returns pro_required, gently explain the Pro requirement and stop proposing task creation.';
             const pageContext = getPageContext();
 
             const activeTools = (pageContext === 'today' || pageContext === 'general') 

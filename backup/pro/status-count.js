@@ -88,6 +88,25 @@ function unfinished(tasks,settings,today){
  if(penalty(tasks,today))return true;
  return (tasks||[]).some(t=>!t||typeof t!=='object'||(t.status==='active'&&dueNow(by,t,today)&&counts(by,t,settings,bonus)));
 }
+// True when a Dynamic Bonus task only became bonus because its whole subtree is settled: every descendant that was
+// required is now completed, or turned bonus through Dynamic Bonus alone (never manual Bonus, never audited), and
+// nothing required was trashed or removed. Children added in this push are walked too.
+function finishedIntoBonus(old,now,before,after,bb,ab){
+ if(old.dynamic_bonus!==true||now.dynamic_bonus!==true||old.is_bonus||now.is_bonus||audited(old)||audited(now))return false;
+ const kidsOf=map=>{const k=new Map();for(const t of map.values())if(t.parent_id!=null){if(!k.has(t.parent_id))k.set(t.parent_id,new Set());k.get(t.parent_id).add(t.id);}return k;};
+ const bk=kidsOf(before),ak=kidsOf(after),seen=new Set([old.id]),stack=[old.id];
+ while(stack.length){
+  const pid=stack.pop();
+  for(const id of new Set([...(bk.get(pid)||[]),...(ak.get(pid)||[])])){
+   if(seen.has(id))continue;seen.add(id);
+   const b=before.get(id),n=after.get(id);
+   if(!n||n.status==='trash'){if(b&&b.status==='active'&&!bb.has(id))return false;continue;}
+   if(n.status==='active'&&!bb.has(id)&&(!ab.has(id)||n.is_bonus||n.dynamic_bonus!==true||audited(n)))return false;
+   stack.push(id);
+  }
+ }
+ return true;
+}
 // Worker: which parts of this change loosen the phone lock? Tightening and creating tasks unchecked are always fine.
 // setting: a message for a looser mode or "Count bonus tasks" turned off. tasks: [{id,message}] per loosened task.
 function loosenings(previous,next,today){
@@ -109,7 +128,8 @@ function loosenings(previous,next,today){
   if(!now)continue;
   if(effective(before,old)&&!effective(after,now)){add('Unchecking "Count toward phone lock" on today\'s tasks is locked until all of today\'s tasks are finished or Emergency Bypass is on.');continue;}
   // Required work due today that turns into uncounted bonus work (Bonus, or Dynamic Bonus switched on).
-  if(now.status==='active'&&ab.has(now.id)&&dueNow(after,now,today)&&counts(before,old,previous.settings,bb)&&!counts(after,now,next.settings,ab))
+  // Finishing the last required child of an unchanged Dynamic Bonus task is ordinary progress, not a loosening.
+  if(now.status==='active'&&ab.has(now.id)&&dueNow(after,now,today)&&counts(before,old,previous.settings,bb)&&!counts(after,now,next.settings,ab)&&!finishedIntoBonus(old,now,before,after,bb,ab))
    add('Turning today\'s counted work into bonus work is locked until all of today\'s tasks are finished or Emergency Bypass is on.');
  }
  return out;

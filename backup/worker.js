@@ -2341,7 +2341,7 @@ export class TaskitatorSync {
                 }
                 if(studyRoute){
                     if(!account||method!=='POST')throw new HTTPError(403,'Use your connected account to prepare a study plan.');
-                    if(!await this.universe.entitlement(identity))throw new HTTPError(403,'Study recurrence is a Pro feature. Activate Pro to create a study plan.');
+                    if(!await this.universe.entitlement(identity))throw new HTTPError(403,'Study plans is a Pro feature. Activate Pro to create a study plan.');
                     const b=await readJson(request,65536);let config;try{config=globalThis.TaskitatorStudyCore.normalize(b.config);}catch(e){throw new HTTPError(400,e.message);}
                     const criteria=typeof b.criteria==='string'?b.criteria:'';if(criteria.length>4000)throw new HTTPError(400,'Criteria exceed 4,000 characters.');
                     const signature=await sha256(JSON.stringify({title:config.title,unit:config.unit,total:config.total,first:config.first,skipped:config.skipped,criteria}));

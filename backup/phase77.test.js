@@ -209,5 +209,5 @@ test('wiring: Worker guard + reconcile in sync, writeTaskSnapshot hook, status-c
     const ui = read('collab-ui.js');
     for (const k of ["post('consent'", "post('refuse'", "post('release_request'", "post('release'"]) assert.ok(ui.includes(k), k);
     assert.match(read('app.js'), /task\.collab_link/);
-    assert.match(read('sw.js'), /CACHE_NAME = 'taskitator-phase4-v83'/);
+    assert.match(read('sw.js'), /CACHE_NAME = 'taskitator-phase4-v87'/);
 });

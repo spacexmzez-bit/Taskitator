@@ -13,7 +13,7 @@ function normalize(s,rows){
  const units=new Map(rows.flatMap(r=>r.numbers.slice(0,r.count??r.numbers.length).map(n=>[n,r.date]))),dates=new Set(rows.map(r=>r.date)),seen=new Set();
  if(s.appearances.some(a=>a&&!units.has(a.unit)&&rows.some(r=>r.numbers.includes(a.unit))))throw Error('Bonus units are optional already and cannot be shown early. Choose required units.');
  const appearances=s.appearances.map(a=>{if(!Number.isInteger(a.unit)||seen.has(a.unit)||!dates.has(a.date)||!units.has(a.unit)||a.date>=units.get(a.unit))throw Error('Each unit needs one earlier date already in this recurrence.');seen.add(a.unit);return {unit:a.unit,date:a.date};});
- const targets=[...new Set(s.dates||[])].sort();if(targets.some(d=>!date(d)||!dates.has(d)))throw Error('Select dates in this study recurrence.');
+ const targets=[...new Set(s.dates||[])].sort();if(targets.some(d=>!date(d)||!dates.has(d)))throw Error('Select dates in this study plan.');
  if(s.mode==='dates'&&!targets.length)throw Error('Choose at least one date to lighten.');
  const start=Number(s.weekend_start??5),end=Number(s.weekend_end??6);if(![start,end].every(n=>Number.isInteger(n)&&n>=0&&n<7))throw Error('Invalid weekend settings.');
  if(s.mode==='weekend'&&appearances.some(a=>!nextWeekend(a.date,start,end).some(d=>rows.some(r=>r.date===d))))throw Error('No tasks on the next configured weekend. Choose specific dates instead.');
@@ -50,7 +50,7 @@ function guard(previous,next,exempt=new Set()){
  for(const old of previous?.tasks||[]){const t=map.get(old.id);if(!t)continue;if(old.study_plan_id&&exempt.has(old.study_plan_id))continue;
   for(const k of new Set([...Object.keys(old),...Object.keys(t)].filter(k=>k.startsWith('smart_'))))if(JSON.stringify(old[k])!==JSON.stringify(t[k]))throw Error('Early Appearance schedule changed elsewhere. Sync and retry.');
  }
- for(const t of next.tasks||[])if(!previous?.tasks?.some(o=>o.id===t.id)&&!t.study_plan_id&&Object.keys(t).some(k=>k.startsWith('smart_')))throw Error('Early Appearance requires an authorized study recurrence.');
+ for(const t of next.tasks||[])if(!previous?.tasks?.some(o=>o.id===t.id)&&!t.study_plan_id&&Object.keys(t).some(k=>k.startsWith('smart_')))throw Error('Early Appearance requires an authorized study plan.');
 }
 // Bulk tools (Phase 3.6.1). They only choose early appearances (unit -> earlier date); every unit stays required on its own date.
 // rows: [{date, numbers}] in any order. current: Map(unit -> date). o.scope: Set of dates the tool may fill (null = every date).
