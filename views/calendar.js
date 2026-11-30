@@ -139,6 +139,16 @@ function renderCalendar() {
         }
         cell.appendChild(dotsRow);
 
+        // Phase 7.11: a "+" on each day (shown on hover, and always on the selected day) and double-click both create a task for that day.
+        const addBtn = document.createElement('button');
+        addBtn.type = 'button';
+        addBtn.className = 'cal-cell-add';
+        addBtn.textContent = '+';
+        addBtn.setAttribute('aria-label', 'New task on ' + dateStr);
+        addBtn.addEventListener('click', (e) => { e.stopPropagation(); selectedDateStr = dateStr; createFromCalendar(dateStr); });
+        cell.appendChild(addBtn);
+        cell.addEventListener('dblclick', () => { selectedDateStr = dateStr; createFromCalendar(dateStr); });
+
         cell.addEventListener('click', () => {
             selectedDateStr = dateStr;
             renderCalendar();
@@ -282,6 +292,14 @@ function showCalendarCompleteNote() {
     note.hidden = false;
     window.TaskitatorFX?.deny?.();
 }
+// Phase 7.11: opens the normal create form (all fields, subtasks, NLP) with the due date set to the chosen day.
+function createFromCalendar(dateStr) {
+    if (!window.TaskitatorApp?.openTaskCreationModal) return;
+    TaskitatorApp.loadStorage?.();
+    TaskitatorApp.openTaskCreationModal(null, 'Create New Task');
+    const due = document.getElementById('taskDueDateInput');
+    if (due && /^\d{4}-\d{2}-\d{2}$/.test(dateStr || '')) { due.value = dateStr; due.dispatchEvent(new Event('change', { bubbles: true })); }
+}
 function openFromCalendar(taskId) {
     loadData();
     if (!tasks.some(t => t.id === taskId && t.status !== 'trash')) { refreshCalendar(); return; }
@@ -373,6 +391,11 @@ function refreshCalendar() {
     loadData();
     renderCalendar();
     renderAgenda();
+}
+document.getElementById('calAddTaskBtn')?.addEventListener('click', () => createFromCalendar(selectedDateStr));
+// Phase 7.11: a task created, edited or deleted while the calendar is showing refreshes the grid and agenda.
+for (const ev of ['taskitator-task-created', 'taskitator-tasks-updated']) {
+    window.addEventListener(ev, () => { if (window.TaskitatorShell?.current() === 'calendar') refreshCalendar(); });
 }
 window.addEventListener('taskitator-synced', () => {
     if (window.TaskitatorShell?.current() === 'calendar') refreshCalendar();
