@@ -362,7 +362,7 @@ test('page bootstrap activates the security cache before initializing an authent
     const serviceWorker={controller:{postMessage(message,ports){ports[0].postMessage({version:'old-cache'});ports[0].close();}},
         addEventListener(name,fn){listeners.set(name,fn)},removeEventListener(name){listeners.delete(name)},
         async register(){calls.push('register');return {async update(){
-            serviceWorker.controller={postMessage(message,ports){ports[0].postMessage({version:'taskitator-phase4-v87'});ports[0].close();}};
+            serviceWorker.controller={postMessage(message,ports){ports[0].postMessage({version:'taskitator-phase4-v88'});ports[0].close();}};
             await listeners.get('controllerchange')();
         }}}};
     const auth={signedIn:true,account:{user:'rd'},async init(){calls.push('authenticate')}};
@@ -825,11 +825,10 @@ class UniElement {
  focus(){}select(){}
 }
 function focusEngine(){const window={addEventListener(){}},context={window,document:{readyState:'loading',addEventListener(){}},navigator:{},setInterval(){},Date,JSON,Number,Math};vm.runInNewContext(fs.readFileSync(new URL('uni/focus-timer.js',rootURL()),'utf8'),context);return window.TaskitatorPomodoro;}
-test('Timer enforces duration limits and finishes with a large break',()=>{
- const engine=focusEngine(),s=engine.fresh();s.config.sessions=1;Object.assign(s,{running:true,target:1000});
- let r=engine.advance(s,1000);assert.equal(r.state.phase,'large');assert.equal(r.state.done,false);assert.equal(r.state.target,1201000);
- assert.equal(engine.valid(r.state),true);r=engine.advance(s,1201000);assert.equal(r.state.done,true);assert.equal(r.event,'complete');
- for(const [field,value]of [['work',91],['rest',16],['large',36],['sessions',5]])assert.equal(engine.valid({...engine.fresh(),config:{...engine.fresh().config,[field]:value}}),false);
+test('Timer enforces duration limits and finishes without starting a final break',()=>{
+ const engine=focusEngine(),s=engine.fresh();s.config.sessions=1;s.config.every=1;Object.assign(s,{running:true,target:1000});
+ let r=engine.advance(s,1000);assert.equal(r.state.done,true);assert.equal(r.state.phase,'work');assert.equal(r.event,'complete');assert.equal(engine.valid(r.state),true);
+ for(const [field,value]of [['work',121],['rest',26],['large',51],['sessions',17],['every',7],['work',2.5]])assert.equal(engine.valid({...engine.fresh(),config:{...engine.fresh().config,[field]:value}}),false);
 });
 test('Universe page shows only Universe; old components.html views redirect into the shell or legal.html',()=>{
  const html=fs.readFileSync(new URL('components.html',rootURL()),'utf8');
