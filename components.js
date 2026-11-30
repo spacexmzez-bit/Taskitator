@@ -555,7 +555,27 @@
     }
     // Text typed for a picked row, so removing the chip gives back a token that matches again.
     const tokenOf = row => row.kind + String(row.name).replace(/\s+/g, '');
-    root.TaskitatorNlpMatch = { TOKEN, ACTIVE, norm, priority, project, tag, suggest, tokenOf };
+    // Phase 7.10: quick subtask fields do not parse while typing. On Enter or +, this strips the resolved tokens ($$, !priority,
+    // #project, @tag) from the text and returns their values. Unknown names stay in the title as plain text.
+    const QUICK = /(^|\s)([#!@][\p{L}\p{N}\p{M}_.\-]+)(?=\s|$)/gu;
+    function parseQuick(raw, cat, alias) {
+        const out = { text: '', bonus: false, priority: null, project: null, tags: [], newTags: [] };
+        let text = String(raw == null ? '' : raw);
+        if (text.includes('$$')) { out.bonus = true; text = text.replace(/\$\$/g, ' '); }
+        text = text.replace(QUICK, (m, lead, tok) => {
+            const kind = tok[0], value = tok.slice(1);
+            if (kind === '!') { const p = priority(cat.priorities(), value, alias); if (p) { out.priority = p; return lead; } }
+            else if (kind === '#') { const p = project(cat.projects(), value); if (p) { out.project = p; return lead; } }
+            else if (kind === '@') {
+                const t = tag(cat.tags(), value);
+                if (t) { if (!out.tags.includes(t.value)) { out.tags.push(t.value); if (t.isNew) out.newTags.push(t.value); } return lead; }
+            }
+            return m;
+        });
+        out.text = text.replace(/\s+/g, ' ').trim();
+        return out;
+    }
+    root.TaskitatorNlpMatch = { TOKEN, ACTIVE, norm, priority, project, tag, suggest, tokenOf, parseQuick };
 })(globalThis);
 // <<< MODULE_END: nlp-match.js >>>
 // <<< MODULE_START: recurrence-ui.js >>>
@@ -746,7 +766,7 @@
     }
     function overview() {
         const d=dialog('Recurring tasks & history'),data=state();
-        proButton('Study recurrence',d,async()=>{const result=await window.TaskitatorStudy?.open();if(result?.status==='pro_required')window.TaskitatorNotify(result.message);});
+        proButton('Study plans',d,async()=>{const result=await window.TaskitatorStudy?.open();if(result?.status==='pro_required')window.TaskitatorNotify(result.message);});
         if(!data.series.length)element('p','Open a task’s details to set up recurrence, or choose Repeat when creating a task.',d);
         for(const s of data.series){const root=tasks().find(t=>t.id===s.current_root_id);element('h3',root?.title||s.nodes[0]?.task.title||'Recurring task',d);element('p',(s.enabled?'Repeating':'Stopped')+' · '+s.schedule.kind.replace(/_/g,' ')+' · Current date: '+s.current_date,d);if(root)button('Manage branch',d,()=>{d.close();open(root.id);});}
         element('h3','Occurrence history (latest 500)',d);
@@ -754,7 +774,7 @@
         if(!data.history.length)element('p','No recurring-task history yet.',d);
     }
     window.addEventListener('taskitator-auth-ready',()=>{
-        const form=document.getElementById('taskCreateForm');if(form){const wrap=element('fieldset',undefined,form);wrap.style.cssText='margin:14px 0;border:1px solid var(--border-color);border-radius:8px;padding:12px';element('legend','Recurrence',wrap);const sub=document.getElementById('subtaskBuilderList')?.parentElement;if(sub?.parentElement)sub.parentElement.insertBefore(wrap,sub);createControl=scheduleForm(wrap,undefined,true);proButton('Study recurrence',wrap,async()=>{const r=await window.TaskitatorStudy?.open({title:document.getElementById('taskTitleInput')?.value||''});if(r?.status==='pro_required')window.TaskitatorNotify(r.message);});}
+        const form=document.getElementById('taskCreateForm');if(form){const wrap=element('fieldset',undefined,form);wrap.style.cssText='margin:14px 0;border:1px solid var(--border-color);border-radius:8px;padding:12px';element('legend','Recurrence',wrap);const sub=document.getElementById('subtaskBuilderList')?.parentElement;if(sub?.parentElement)sub.parentElement.insertBefore(wrap,sub);createControl=scheduleForm(wrap,undefined,true);proButton('Study plans',wrap,async()=>{const r=await window.TaskitatorStudy?.open({title:document.getElementById('taskTitleInput')?.value||''});if(r?.status==='pro_required')window.TaskitatorNotify(r.message);});}
         const nav=document.querySelector('.sidebar nav')||document.querySelector('nav');if(nav){const b=button('Recurring tasks',nav,overview);if(window.TaskitatorIcons&&nav.id==='drawerNavLinks')b.insertAdjacentHTML('afterbegin',window.TaskitatorIcons.icon('recurring')+' ');else b.textContent='↻ Recurring tasks';}
     });
     window.TaskitatorRecurrenceUI={state,save,persist,attachCreated,validCreate,bindTask,applyEdit,resetCreate:()=>createControl?.reset(),createConfig:()=>createControl?.get()||null,overview};
@@ -1878,6 +1898,27 @@ window.TaskitatorComponents = Object.freeze({
                 open.title = 'Open subtask';
                 open.addEventListener('click', () => openTaskDetailModal(child.id, triggerRenderFn, { origin: detailOrigin }));
                 sLi.appendChild(open);
+                // Phase 7.10: removable chips for the subtask's own priority, project and tags; removing one resets it on this subtask only.
+                if (typeof window.TaskitatorQuickChips === 'function') {
+                    const parentRef = host.tasks.getAll().find(t => t.id === parentId), baseProject = parentRef?.project_id || 'inbox';
+                    const chips = window.TaskitatorQuickChips(child, { priority: host.catalogs.lowestPriority(), project: baseProject }, (kind, value) => {
+                        const own = host.tasks.getAll().find(t => t.id === child.id);
+                        if (!own) return;
+                        if (kind === 'tag') own.tags = (own.tags || []).filter(t => t !== value);
+                        else if (kind === 'priority') own.priority_id = host.catalogs.lowestPriority();
+                        else if (kind === 'project') own.project_id = baseProject;
+                        host.tasks.save();
+                        refreshDetailSubtaskList(parentId, triggerRenderFn);
+                        if (typeof triggerRenderFn === 'function') triggerRenderFn(); else host.view?.refresh?.();
+                    });
+                    if (chips.length) {
+                        const wrap = document.createElement('span');
+                        wrap.className = 'detail-sub-chips';
+                        wrap.style.cssText = 'display:inline-flex;flex-wrap:wrap;gap:4px;margin-inline-start:6px;';
+                        chips.forEach(n => wrap.appendChild(n));
+                        sLi.appendChild(wrap);
+                    }
+                }
 
                 if (pending) {
                     anyPending = true;
@@ -2645,8 +2686,9 @@ window.TaskitatorComponents = Object.freeze({
                 }
             }
             const buildDetailSubtask = (rawInput, parentTask, id, createdAt) => {
-                const isBonusSub = rawInput.includes('$$');
-                const cleanedBonusInput = rawInput.replace(/\$\$/g, '').trim();
+                const quick = quickParse(rawInput);
+                const isBonusSub = quick.bonus;
+                const cleanedBonusInput = quick.text;
                 const { cleanTitle, varMap } = SmartCriteriaEngine.parseTitle(cleanedBonusInput);
                 const templateCriteria = parentTask.raw_proof_criteria || parentTask.proof_criteria || '';
                 let resolvedCriteria = '';
@@ -2657,9 +2699,9 @@ window.TaskitatorComponents = Object.freeze({
                     title: cleanTitle,
                     raw_title: cleanedBonusInput,
                     description: '',
-                    tags: [],
-                    priority_id: host.catalogs.lowestPriority(),
-                    project_id: parentTask.project_id || 'inbox',
+                    tags: quick.tags.slice(),
+                    priority_id: quick.priority ? quick.priority.id : host.catalogs.lowestPriority(),
+                    project_id: quick.project ? quick.project.id : (parentTask.project_id || 'inbox'),
                     status: 'active',
                     due_date: '',
                     ai_locked: false,
@@ -2688,15 +2730,71 @@ window.TaskitatorComponents = Object.freeze({
                 host.tasks.save();
                 refreshDetailAfterAdd();
             };
+            // Phase 7.10: one parse for both quick fields; new @tags join the tag list the way typed chips do.
+            const quickParse = raw => {
+                const M = window.TaskitatorNlpMatch || globalThis.TaskitatorNlpMatch;
+                if (!M?.parseQuick) { // matcher not loaded: keep the old $$-only behaviour
+                    const text = String(raw == null ? '' : raw);
+                    return { text: text.replace(/\$\$/g, ' ').replace(/\s+/g, ' ').trim(), bonus: text.includes('$$'), priority: null, project: null, tags: [], newTags: [] };
+                }
+                const q = M.parseQuick(raw, host.catalogs, n => window.TaskitatorI18n?.translateText?.(n) || n);
+                q.newTags.forEach(t => host.catalogs.addTag(t));
+                return q;
+            };
+            // Removable chips for a quick subtask's priority, project and tags. `defaults` are the values that need no chip.
+            const quickChipNodes = window.TaskitatorQuickChips = (v, defaults, onRemove) => {
+                const nodes = [], esc = s => TaskitatorSafety.escapeHtml(s);
+                const chip = (cls, type, html, kind, value) => {
+                    const span = document.createElement('span');
+                    span.className = 'nlp-chip ' + cls; span.dataset.type = type; span.setAttribute('contenteditable', 'false');
+                    span.innerHTML = html + ' <button type="button" class="nlp-chip-remove" aria-label="Remove">&times;</button>';
+                    span.querySelector('button').addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); onRemove(kind, value); });
+                    nodes.push(span);
+                };
+                if (v.priority_id && v.priority_id !== defaults.priority) {
+                    const p = host.catalogs.priorities().find(x => x.id === v.priority_id);
+                    if (p) chip('nlp-prio', 'prio', `<span class="priority-color-dot" style="background:${esc(TaskitatorSafety.cssColor(p.color))}; width:8px; height:8px; display:inline-block; border-radius:50%;"></span> ${esc(p.name)}`, 'priority');
+                }
+                if (v.project_id && v.project_id !== defaults.project) {
+                    const p = host.catalogs.projects().find(x => x.id === v.project_id);
+                    if (p) chip('nlp-proj', 'proj', `<span>${esc(p.icon || '')}</span> ${esc(p.name)}`, 'project');
+                }
+                for (const t of v.tags || []) chip('nlp-tag', 'tag', `# ${esc(t)}`, 'tag', t);
+                return nodes;
+            };
             const addBuilderItem = (rawText) => {
                 const subtaskBuilderList = document.getElementById('subtaskBuilderList');
                 if (!subtaskBuilderList) return;
                 const div = document.createElement('div');
                 div.className = 'subtask-builder-item';
+                div.style.flexWrap = 'wrap';
+                const q = quickParse(rawText);
+                // Phase 7.10: the parsed values live on the row (not in the text); chips under the row remove them one by one.
+                div._quick = { bonus: q.bonus, priority_id: q.priority ? q.priority.id : null, project_id: q.project ? q.project.id : null, tags: q.tags.slice() };
                 div.innerHTML = `
-                                <input type="text" class="subtask-input-title" value="${TaskitatorSafety.escapeHtml(rawText)}" style="flex: 1; padding: 6px; border-radius: 6px; border: 1px solid var(--border-color); background: var(--card-bg); color: var(--text-color);" required>
+                                <input type="text" class="subtask-input-title" value="${TaskitatorSafety.escapeHtml(q.text)}" style="flex: 1; padding: 6px; border-radius: 6px; border: 1px solid var(--border-color); background: var(--card-bg); color: var(--text-color);" required>
                                 <button type="button" class="action-del-btn">✕</button>
+                                <div class="quick-chips" style="flex-basis:100%; display:flex; flex-wrap:wrap; gap:4px;"></div>
                             `;
+                const chipsEl = div.querySelector('.quick-chips');
+                const drawChips = () => {
+                    if (!chipsEl?.replaceChildren) return;
+                    chipsEl.replaceChildren();
+                    const v = div._quick;
+                    if (v.bonus) {
+                        const b = document.createElement('span');
+                        b.className = 'nlp-chip nlp-bonus'; b.dataset.type = 'bonus'; b.setAttribute('contenteditable', 'false');
+                        b.innerHTML = '<svg class="tk-ic" aria-hidden="true" focusable="false"><use href="#ic-bonus"></use></svg> Bonus <button type="button" class="nlp-chip-remove" aria-label="Remove">&times;</button>';
+                        b.querySelector('button').addEventListener('click', e => { e.preventDefault(); v.bonus = false; drawChips(); });
+                        chipsEl.appendChild(b);
+                    }
+                    quickChipNodes({ priority_id: v.priority_id, project_id: v.project_id, tags: v.tags }, { priority: null, project: null }, (kind, value) => {
+                        if (kind === 'tag') v.tags = v.tags.filter(t => t !== value); else v[kind + '_id'] = null;
+                        drawChips();
+                    }).forEach(n => chipsEl.appendChild(n));
+                    chipsEl.hidden = !chipsEl.childNodes.length;
+                };
+                drawChips();
                 div.querySelector('.action-del-btn').addEventListener('click', () => div.remove());
                 subtaskBuilderList.appendChild(div);
             };
@@ -2842,7 +2940,7 @@ window.TaskitatorComponents = Object.freeze({
             }
 
             
-            const bindConsecutiveToggle = (toggleId, noticeId) => {
+            const bindConsecutiveToggle = (toggleId, noticeId, inputId) => {
                 const toggleEl = document.getElementById(toggleId);
                 const noticeEl = document.getElementById(noticeId);
                 if (!toggleEl) return;
@@ -2855,6 +2953,12 @@ window.TaskitatorComponents = Object.freeze({
                     const check = await grantConsecutive();
                     if (check.allowed) {
                         if (noticeEl) { noticeEl.style.display = 'none'; noticeEl.textContent = ''; }
+                        // Phase 7.10: ticking adds {num==1} once at the end of the field; the user changes the number.
+                        const field = inputId && document.getElementById(inputId);
+                        if (field && toggleEl.checked && !/\{num==/i.test(field.value)) {
+                            field.value = (field.value.replace(/\s+$/, '') + ' {num==1}').trimStart();
+                            field.focus?.();
+                        }
                     } else {
                         toggleEl.checked = false;
                         if (noticeEl) {
@@ -2864,11 +2968,11 @@ window.TaskitatorComponents = Object.freeze({
                     }
                 });
             };
-            bindConsecutiveToggle('createConsecutiveToggle', 'createConsecutiveNotice');
-            bindConsecutiveToggle('detailConsecutiveToggle', 'detailConsecutiveNotice');
+            bindConsecutiveToggle('createConsecutiveToggle', 'createConsecutiveNotice', 'createQuickSubtaskInput');
+            bindConsecutiveToggle('detailConsecutiveToggle', 'detailConsecutiveNotice', 'detailQuickSubtaskInput');
             // Phase 6.5: Auto create sits under Consecutive (CSS shows it while Consecutive is ticked). Ticking Consecutive
             // always starts with Auto create off; unticking turns it off. Ticking Auto create runs the same Pro check.
-            const bindAutoCreateToggle = (autoId, consecutiveId, noticeId) => {
+            const bindAutoCreateToggle = (autoId, consecutiveId, noticeId, inputId) => {
                 const autoEl = document.getElementById(autoId), consecutiveEl = document.getElementById(consecutiveId), noticeEl = document.getElementById(noticeId);
                 if (!autoEl || !consecutiveEl) return;
                 autoEl.disabled = true;
@@ -2876,15 +2980,23 @@ window.TaskitatorComponents = Object.freeze({
                 autoEl.addEventListener('change', async () => {
                     if (!autoEl.checked) return;
                     const check = await grantConsecutive();
-                    if (check.allowed) { if (noticeEl) { noticeEl.style.display = 'none'; noticeEl.textContent = ''; } }
+                    if (check.allowed) {
+                        if (noticeEl) { noticeEl.style.display = 'none'; noticeEl.textContent = ''; }
+                        // Phase 7.10: ticking adds -Y after the number once ({num==X} becomes {num==X-Y}); the user changes Y.
+                        const field = inputId && document.getElementById(inputId);
+                        if (field && autoEl.checked) {
+                            field.value = field.value.replace(/\{num==(\d+)\}/i, (m, x) => `{num==${x}-${Number(x) + 4}}`);
+                            field.focus?.();
+                        }
+                    }
                     else {
                         autoEl.checked = false;
                         if (noticeEl) { noticeEl.textContent = check.message; noticeEl.style.display = 'block'; }
                     }
                 });
             };
-            bindAutoCreateToggle('createAutoCreateToggle', 'createConsecutiveToggle', 'createConsecutiveNotice');
-            bindAutoCreateToggle('detailAutoCreateToggle', 'detailConsecutiveToggle', 'detailConsecutiveNotice');
+            bindAutoCreateToggle('createAutoCreateToggle', 'createConsecutiveToggle', 'createConsecutiveNotice', 'createQuickSubtaskInput');
+            bindAutoCreateToggle('detailAutoCreateToggle', 'detailConsecutiveToggle', 'detailConsecutiveNotice', 'detailQuickSubtaskInput');
             // Phase 6.5: "?" panel next to the subtasks label explains Consecutive and Auto create step by step.
             const consecutiveHelpHtml = '<ol class="consec-steps">' +
                 '<li><b>Tick Consecutive</b> (Pro) beside the subtask field.</li>' +
@@ -3349,7 +3461,7 @@ window.TaskitatorComponents = Object.freeze({
                     {const why = window.TaskitatorDeadlineUI?.check('create', { audited: isAi }); if (why) { window.TaskitatorNotify(why); return; }} // Phase 7.8
                     let dynamicBonus = window.TaskitatorDynamicBonusUI?.value('create') === true && !isBonus && !isAi;
                     if (dynamicBonus) {
-                        const required = [...(document.getElementById('subtaskBuilderList')?.querySelectorAll('.subtask-input-title') || [])].filter(i => i.value.trim() && !i.value.includes('$$')).length;
+                        const required = [...(document.getElementById('subtaskBuilderList')?.querySelectorAll('.subtask-input-title') || [])].filter(i => i.value.trim() && !i.value.includes('$$') && !i.closest('.subtask-builder-item')?._quick?.bonus).length;
                         if (!required && !(await window.TaskitatorDynamicBonusUI.confirmNoRequired())) return;
                     }
 
@@ -3425,7 +3537,8 @@ window.TaskitatorComponents = Object.freeze({
                         quickSubtaskInputs.forEach(input => {
                             let rawSubText = input.value.trim();
                             if (rawSubText) {
-                                const isSubBonus = rawSubText.includes('$$');
+                                const qv = input.closest('.subtask-builder-item')?._quick || {};
+                                const isSubBonus = rawSubText.includes('$$') || qv.bonus === true;
                                 rawSubText = rawSubText.replace(/\$\$/g, '').trim();
 
                                 const subParsed = SmartCriteriaEngine.parseTitle(rawSubText);
@@ -3435,9 +3548,9 @@ window.TaskitatorComponents = Object.freeze({
                                     title: subParsed.cleanTitle,
                                     raw_title: rawSubText,
                                     description: '',
-                                    tags: [],
-                                    priority_id: host.catalogs.lowestPriority(),
-                                    project_id: assignedProject,
+                                    tags: (qv.tags || []).slice(),
+                                    priority_id: qv.priority_id || host.catalogs.lowestPriority(),
+                                    project_id: qv.project_id || assignedProject,
                                     status: 'active',
                                     due_date: '',
                                     ai_locked: false,

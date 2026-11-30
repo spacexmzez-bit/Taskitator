@@ -1140,7 +1140,7 @@ const SyncEngine = {
     ],
     sessionId: null,
     pushQueue: Promise.resolve(),
-    PROTECTION_CODES: ['PROOF_REQUIRED', 'REQUIREMENTS_LOCKED', 'SHIELD_REQUIRED'],
+    PROTECTION_CODES: ['PROOF_REQUIRED', 'REQUIREMENTS_LOCKED', 'SHIELD_REQUIRED', 'STATUS_LOCKED', 'BONUS_RULES'],
     debounceTimer: null,
     panelWasOpen: false,
     hasUnsavedChanges: false,
@@ -1400,7 +1400,9 @@ const SyncEngine = {
                 const reverted = await this.revertRejected(data.rejected, config, sessionId);
                 if (reverted) return this.performPush(force, { ...extraData, __reverts: reverts + 1 });
             }
-            if(res.status===403 && this.PROTECTION_CODES.includes(data.code))
+            // Phase 7.9: any 403 that names tasks (or a known protection code) opens the blocked panel with the task and reason,
+            // instead of falling through to a bare error that leaves sync failing with no explanation.
+            if(res.status===403 && (this.PROTECTION_CODES.includes(data.code) || (Array.isArray(data.rejected) && data.rejected.length)))
                 return this.reportBlocked(data);
             if (!res.ok || data.success !== true || data.version !== payload.base_version + 1) {
                 throw new Error(data.error || 'Upload acknowledgement is invalid. Local changes were retained.');
@@ -1922,7 +1924,16 @@ const SyncEngine = {
     // Protected tasks were refused and could not be put back automatically. Never offers
     // "keep this device's copy" (it would be refused again).
     reportBlocked(data = {}) {
-        const error = 'Some changes to protected tasks are blocked. Nothing from this device was uploaded yet.';
+        // Phase 7.9: name the tasks and the reason in the persistent error, not only inside the panel.
+        let error = 'Some changes to protected tasks are blocked. Nothing from this device was uploaded yet.';
+        try {
+            const list = Array.isArray(data.rejected) ? data.rejected : [];
+            const tasks = JSON.parse(localStorage.getItem(this.STORAGE_KEY_TASKS) || '[]');
+            const names = [...new Set(list.map(r => tasks.find(t => t.id === r.id)?.title).filter(Boolean))].slice(0, 3).map(n => `"${n}"`).join(', ');
+            const why = list.length ? this.plainReason(list[0]) : (data.error || '');
+            if (names || why) error = `Sync blocked${names ? ': ' + names : ''}. ${why} Nothing from this device was uploaded yet.`.replace(/\s+/g, ' ');
+        } catch {}
+        this.lastBlocked = { at: Date.now(), code: data.code || null, rejected: Array.isArray(data.rejected) ? data.rejected : [], error };
         this.notify('error', error);
         if (typeof document.createElement === 'function' && document.body) {
             try { this.openBlockedDialog(data); } catch (err) { this.notify('error', err.message); }
@@ -1939,7 +1950,7 @@ const SyncEngine = {
         let busy = false;
         const done = () => { ui.remove(); this.blockedDialogOpen = false; };
         const ui = M.shell({ id: 'taskitatorBlockedPanel', tone: 'danger', title: tr('Some changes are blocked'),
-            intro: tr('The cloud refused changes to protected tasks, so nothing from this device was uploaded yet.'),
+            intro: tr('The cloud refused some changes, so nothing from this device was uploaded yet.'),
             onClose: () => { if (!busy) done(); } });
         const tasks = JSON.parse(localStorage.getItem(this.STORAGE_KEY_TASKS) || '[]');
         const ul = document.createElement('ul');
@@ -1963,7 +1974,10 @@ const SyncEngine = {
         ui.body.append(ul);
         const help = document.createElement('p');
         help.className = 'sync-why';
-        help.textContent = tr('To keep these changes, turn on Emergency Bypass, then tap Try again. Otherwise, put these tasks back to the cloud version.');
+        const bonusOnly = rows.length > 0 && rows.every(r => r.code === 'BONUS_RULES');
+        help.textContent = bonusOnly
+            ? tr('These tasks break a Bonus rule that Emergency Bypass does not lift. Put them back to the cloud version, then change them again.')
+            : tr('To keep these changes, turn on Emergency Bypass, then tap Try again. Otherwise, put these tasks back to the cloud version.');
         ui.body.append(help);
         const extra = document.createElement('div');
         extra.className = 'sync-secondary';
@@ -2707,7 +2721,7 @@ if (document.documentElement?.classList?.contains('auth-pending')) {
                 const timer = setTimeout(() => { channel.port1.close(); resolve(false); }, 1000);
                 channel.port1.onmessage = event => {
                     clearTimeout(timer); channel.port1.close();
-                    resolve(event.data?.version === 'taskitator-phase4-v83');
+                    resolve(event.data?.version === 'taskitator-phase4-v86');
                 };
                 controller.postMessage({ type: 'TASKITATOR_SECURITY_VERSION' }, [channel.port2]);
             });

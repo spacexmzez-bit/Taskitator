@@ -151,7 +151,7 @@ test('wiring: Worker order, shared script before status-count, Early refuses dea
     assert.match(read('pro-backend.js'), /TaskitatorDeadline\?\.stampIds\(tasks,\[\.\.\.changed\]/);
     for (const page of ['index.html', 'settings.html']) { const h = read(page); assert.ok(h.indexOf('pro/deadline.js') > 0 && h.indexOf('pro/deadline.js') < h.indexOf('pro/status-count.js'), page); }
     const idx = read('index.html'); assert.ok(idx.indexOf('deadline-ui.js') > idx.indexOf('src="components.js"'));
-    const sw = read('sw.js'); assert.match(sw, /'\.\/pro\/deadline\.js'/); assert.match(sw, /'\.\/deadline-ui\.js'/); assert.match(sw, /CACHE_NAME = 'taskitator-phase4-v83'/);
+    const sw = read('sw.js'); assert.match(sw, /'\.\/pro\/deadline\.js'/); assert.match(sw, /'\.\/deadline-ui\.js'/); assert.match(sw, /CACHE_NAME = 'taskitator-phase4-v86'/);
     const ctx = {}; vm.runInNewContext(read('pro/early-bonus.js'), ctx);
     assert.match(ctx.TaskitatorEarly.reason(new Map(), { id: 'a', status: 'active', deadline: '2026-12-02', due_date: '2026-12-01' }, '2026-11-29', T), /deadline/);
     assert.match(read('copilot-knowledge.js'), /[Dd]eadline/);

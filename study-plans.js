@@ -1,4 +1,4 @@
-/* Study plans view (Phase 2.4a, redesigned in 2.6; drafts tab and Emergency Bypass button in 2.8; a view of the index.html shell since 3.0). Lists the plans made by study recurrence and edits them through TaskitatorStudyManage.
+/* Study plans view (Phase 2.4a, redesigned in 2.6; drafts tab and Emergency Bypass button in 2.8; a view of the index.html shell since 3.0). Lists the plans made by study plan and edits them through TaskitatorStudyManage.
    One open plan, three tabs (Task info, AI criteria, Scheduling) and one save bar. Saving is sequential, not atomic:
    task info and criteria are pushed first, then the schedule is re-planned by the Worker.
    Rules enforced by the Worker, mirrored here: editing needs Pro; deleting needs a server grant; plans with AI criteria cost
@@ -695,7 +695,7 @@ async function restoreDraft(id) {
     const d = Drafts()?.getStudy(id); if (!d) { status(tr('This draft no longer exists.')); render(); return; }
     if (!await ask(tr('Restore draft?'), d.kind === 'edit'
         ? [tr('The plan editor opens with the draft\'s changes. Anything you typed in that plan and did not save is replaced.'), tr('Nothing is applied until you save.')]
-        : [tr('The study recurrence dialog opens with the draft filled in.'), tr('Nothing is created until you confirm there.')], tr('Restore'))) return;
+        : [tr('The study plan dialog opens with the draft filled in.'), tr('Nothing is created until you confirm there.')], tr('Restore'))) return;
     if (d.kind === 'create') { await openCreate({ draft: { ...d, id } }); return; }
     const plan = planOf(d.plan_id); if (!plan) { status(tr('This plan no longer exists. Delete the draft.')); render(); return; }
     drafts.delete(plan.id); current = plan.id; pageTab = 'plans'; render();
@@ -708,7 +708,7 @@ async function restoreDraft(id) {
 }
 // Phase 3.0: the create dialog opens here, in the shell, instead of sending you to the Tasks page.
 async function openCreate(initial) {
-    if (!window.TaskitatorStudy?.open) { status(tr('Reload Taskitator to load Study recurrence.')); return; }
+    if (!window.TaskitatorStudy?.open) { status(tr('Reload Taskitator to load Study plans.')); return; }
     const r = await window.TaskitatorStudy.open(initial || {});
     if (r?.status === 'pro_required' || r?.status === 'unavailable') status(r.message);
 }
