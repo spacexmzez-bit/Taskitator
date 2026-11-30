@@ -125,12 +125,12 @@
  const longDate=iso=>window.TaskitatorI18n?.date(iso+'T12:00:00Z',{weekday:'long',year:'numeric',month:'long',day:'numeric',timeZone:'UTC'})??new Date(iso+'T12:00:00Z').toLocaleDateString(undefined,{weekday:'long',year:'numeric',month:'long',day:'numeric',timeZone:'UTC'});
  let opened=null,opening=false;
  async function open(initial={}){
-  if(new URLSearchParams(location.search).get('view')==='universe')return {status:'unavailable',message:'Study recurrence is available only in your personal workspace.'};
+  if(new URLSearchParams(location.search).get('view')==='universe')return {status:'unavailable',message:'Study plans is available only in your personal workspace.'};
   if(opening)return {status:"confirmation_required",message:"A study preview is being prepared."};
   if(opened?.open){opened.focus();return {status:'confirmation_required',message:'A study preview is already open.'};}
-  opening=true;let check;try{check=await window.TaskitatorPro?.checkConsecutiveEntitlement?.();}finally{opening=false;}if(!check?.allowed)return {status:'pro_required',message:'Study recurrence is a Pro feature. With Pro, I can distribute your units across study days and show you a schedule before creating it.'};
+  opening=true;let check;try{check=await window.TaskitatorPro?.checkConsecutiveEntitlement?.();}finally{opening=false;}if(!check?.allowed)return {status:'pro_required',message:'Study plans is a Pro feature. With Pro, I can distribute your units across study days and show you a schedule before creating it.'};
   const actor=window.Clerk?.session?.id,settings=JSON.parse(localStorage.getItem('taskitator_settings')||'{}'),today=window.TaskitatorRecurrence.today(Date.now(),Number(settings.day_start_hour)||0),d=node('dialog',undefined,undefined,'study-dialog');opened=d;
-  const head=node('div',undefined,d,'study-head');node('h2','Study recurrence · Pro',head);
+  const head=node('div',undefined,d,'study-head');node('h2','Study plans · Pro',head);
   const calcBtn=node('button','+ − × ÷',head,'icon-btn study-calc-toggle');calcBtn.type='button';calcBtn.setAttribute('aria-label','Calculator');calcBtn.setAttribute('aria-expanded','false');
   const calcBox=node('div',undefined,d,'study-calc');calcBox.hidden=true;calcBox.setAttribute('dir','ltr');
   const status=node('p','Nothing is created until you confirm.',d,'study-status');status.setAttribute('role','status');let busy=false,used=false,confirmBtn=null;
