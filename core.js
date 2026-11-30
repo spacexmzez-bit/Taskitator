@@ -1478,7 +1478,15 @@ const SyncEngine = {
     // closing the last one restarts it from the full window.
     editingPanelOpen() {
         if (typeof document === 'undefined' || !document.querySelector) return false;
-        return this.decisionOpen() || !!document.querySelector('.modal-overlay.open:not([data-sync-ignore])');
+        // Phase 7.12: Multiselect counts as an open panel (its button is .active while selecting).
+        return this.decisionOpen() || !!document.querySelector('.modal-overlay.open:not([data-sync-ignore]), #toggleSelectModeBtn.active');
+    },
+
+    // Phase 7.12: switching pages (also between views of the same HTML file) restarts a running countdown from the full window.
+    resetAutoWindow() {
+        if (!this.isConfigured() || this.autoSyncDeadline() === null || this.editingPanelOpen()) return;
+        localStorage.setItem(this.STORAGE_KEY_AUTO_DEADLINE, String(Date.now() + this.AUTO_WINDOW_MS));
+        this.armAutoSync();
     },
 
     startAutoWindow() {
@@ -2233,6 +2241,9 @@ if (typeof MutationObserver === 'function' && typeof document !== 'undefined') {
         .observe(document.body, { subtree: true, attributes: true, attributeFilter: ['class'] });
     if (document.body) watchPanels(); else document.addEventListener('DOMContentLoaded', watchPanels, { once: true });
 }
+// A full page load (another HTML file) also restarts a countdown that is still running; one already due is left to fire.
+document.addEventListener('DOMContentLoaded', () => { const d = SyncEngine.autoSyncDeadline(); if (d !== null && d > Date.now()) SyncEngine.resetAutoWindow(); }, { once: true });
+for (const ev of ['hashchange', 'taskitator-view-changed']) window.addEventListener(ev, () => SyncEngine.resetAutoWindow());
 window.addEventListener('focus', resumePendingWork);
 window.addEventListener('online', resumePendingWork);
 window.addEventListener('taskitator-refresh-safe', () => SyncEngine.maybeRefreshPage());
@@ -2721,7 +2732,7 @@ if (document.documentElement?.classList?.contains('auth-pending')) {
                 const timer = setTimeout(() => { channel.port1.close(); resolve(false); }, 1000);
                 channel.port1.onmessage = event => {
                     clearTimeout(timer); channel.port1.close();
-                    resolve(event.data?.version === 'taskitator-phase4-v86');
+                    resolve(event.data?.version === 'taskitator-phase4-v87');
                 };
                 controller.postMessage({ type: 'TASKITATOR_SECURITY_VERSION' }, [channel.port2]);
             });

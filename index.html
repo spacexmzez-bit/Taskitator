@@ -613,6 +613,13 @@ html[lang="ar"] #shellView-help .help-lang-note{margin:12px auto 0!important}
         </section>
         <section id="componentView-calendar" class="component-view-pane shell-view" data-shell-view="calendar" hidden>
 
+    <!-- Phase 7.12: Calendar / Unassigned tabs -->
+    <div class="tk-tabs cal-tabs" role="tablist" aria-label="Calendar views">
+        <button type="button" class="tk-tab" role="tab" id="calTabCalendar" aria-selected="true" aria-controls="calPaneCalendar">Calendar</button>
+        <button type="button" class="tk-tab" role="tab" id="calTabUnassigned" aria-selected="false" aria-controls="calPaneUnassigned">Unassigned <span class="agenda-count-badge" id="unscheduledCountBadge">0</span></button>
+    </div>
+    <div class="cal-pane" id="calPaneCalendar" role="tabpanel">
+
     <!-- Month Navigation & Calendar Grid -->
     <div class="calendar-card">
         <div class="calendar-header">
@@ -651,15 +658,10 @@ html[lang="ar"] #shellView-help .help-lang-note{margin:12px auto 0!important}
 
     <ul class="agenda-tree-container" id="agendaListContainer"></ul>
 
-    <!-- Collapsible Unscheduled / Backlog Tasks -->
-    <div class="unscheduled-toggle-card" id="unscheduledCard">
-        <div class="unscheduled-header" data-cal-action-0="">
-            <span id="unscheduledTitle">▸ Unscheduled Tasks</span>
-            <span class="agenda-count-badge" id="unscheduledCountBadge">0</span>
-        </div>
-        <div class="unscheduled-body">
-            <ul class="agenda-tree-container" id="unscheduledListContainer"></ul>
-        </div>
+    </div>
+    <div class="cal-pane" id="calPaneUnassigned" role="tabpanel" hidden>
+        <p class="cal-pane-note">Tasks with no date. Dimmed cards have a date and are shown only as the path to undated work; open them as usual.</p>
+        <ul class="agenda-tree-container" id="unscheduledListContainer"></ul>
     </div>
 
 

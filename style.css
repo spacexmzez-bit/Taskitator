@@ -6507,3 +6507,22 @@ html[data-motion] .race-badge{transition:none}
 @media (hover: none) and (max-width: 600px) { .calendar-cell:not(.selected) .cal-cell-add { display: none; } }
 .cal-add-btn { margin-inline-start: auto; }
 @media (max-width: 600px) { .cal-add-btn { padding: 4px 8px; } }
+
+/* Phase 7.12: Calendar / Unassigned tabs and dimmed tree cards */
+.cal-tabs { margin-top: 0; }
+.cal-tabs .tk-tab { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.cal-pane-note { color: var(--text-muted); font-size: 0.82rem; margin: 0 0 10px; }
+.cal-pane.cal-from-right { animation: calPaneInRight .22s ease both; }
+.cal-pane.cal-from-left { animation: calPaneInLeft .22s ease both; }
+@keyframes calPaneInRight { from { opacity: 0; transform: translateX(18px); } to { opacity: 1; transform: none; } }
+@keyframes calPaneInLeft { from { opacity: 0; transform: translateX(-18px); } to { opacity: 1; transform: none; } }
+[dir="rtl"] .cal-pane.cal-from-right { animation-name: calPaneInLeft; }
+[dir="rtl"] .cal-pane.cal-from-left { animation-name: calPaneInRight; }
+@media (prefers-reduced-motion: reduce) { .cal-pane.cal-from-right, .cal-pane.cal-from-left { animation: none; } }
+.cal-pane[hidden] { display: none; }
+.task-row.cal-dimmed { opacity: 0.55; }
+.task-row.cal-dimmed:hover { opacity: 0.85; }
+.cal-arrow { background: none; border: 0; color: var(--text-muted); cursor: pointer; font: inherit; padding: 0 6px; }
+.cal-hidden-group[hidden] { display: none; }
+.cal-parent-link { background: none; border: 0; color: var(--text-muted); cursor: pointer; font: inherit; font-size: 0.78rem; padding: 0 4px; text-decoration: underline; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cal-parent-link:hover { color: var(--text-color); }
