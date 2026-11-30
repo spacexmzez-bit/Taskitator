@@ -198,52 +198,67 @@ function renderAgenda() {
     }
     activeTasks.forEach(t => checkDesc(t.id));
 
-    let rootTasks = (allChildrenMap.get('root') || []).filter(t => {
-        return matchMap.get(t.id) || descMatchMap.get(t.id);
-    });
-
     const totalMatchingCount = activeTasks.filter(t => matchMap.get(t.id)).length;
     document.getElementById('agendaCountBadge').textContent = `${totalMatchingCount} task${totalMatchingCount === 1 ? '' : 's'}`;
-
-    if (rootTasks.length === 0) {
-        list.innerHTML = `<li style="text-align: center; color: var(--text-muted); padding: 24px 0; font-size: 0.88rem;">No tasks assigned to this date.</li>`;
-    } else {
-        rootTasks.forEach(t => list.appendChild(buildAgendaNode(t, 0, allChildrenMap, matchMap, descMatchMap)));
-    }
-
+    renderTreeInto(list, matchMap, { empty: 'No tasks assigned to this date.', showEarly: true });
     renderUnscheduledBacklog();
 }
 
-function buildAgendaNode(task, depth, allChildrenMap, matchMap, descMatchMap) {
+// Phase 7.12: one tree engine for the day agenda and the Unassigned tab.
+// `flagged` marks the tasks that belong in the list (due that day / undated). Flagged tasks are shown normally; other tasks
+// are dimmed (still fully clickable). A task is shown when it is flagged, or when it is a container of shown siblings.
+// A shown task with no siblings is standalone (with a link to its parent); one with siblings nests under its parent.
+// Children that are not shown sit in a collapsed, dimmed group behind an arrow.
+function renderTreeInto(list, flagged, opts = {}) {
+    list.innerHTML = '';
+    const active = tasks.filter(t => t.status === 'active');
+    const byId = new Map(active.map(t => [t.id, t]));
+    const parentOf = t => (t.parent_id && byId.has(t.parent_id)) ? t.parent_id : 'root';
+    const kids = new Map();
+    active.forEach(t => { const p = parentOf(t); if (!kids.has(p)) kids.set(p, []); kids.get(p).push(t); });
+    const kidsOf = id => kids.get(id) || [];
+    const hasSibs = t => kidsOf(parentOf(t)).length > 1;
+    const memo = new Map();
+    const shown = (t, guard = new Set()) => {
+        if (memo.has(t.id)) return memo.get(t.id);
+        if (guard.has(t.id)) return false;
+        guard.add(t.id);
+        const v = Boolean(flagged.get(t.id)) || kidsOf(t.id).some(c => hasSibs(c) && shown(c, guard));
+        guard.delete(t.id);
+        memo.set(t.id, v);
+        return v;
+    };
+    const standalone = t => shown(t) && (parentOf(t) === 'root' || !hasSibs(t));
+    const roots = active.filter(standalone);
+    if (!roots.length) {
+        list.innerHTML = `<li style="text-align: center; color: var(--text-muted); padding: 24px 0; font-size: 0.88rem;">${opts.empty || 'Nothing here.'}</li>`;
+        return;
+    }
+    const seen = new Set();
+    roots.forEach(t => list.appendChild(buildCard(t, 0, { flagged, kidsOf, hasSibs, shown, standalone, byId, parentOf, seen, opts }, true)));
+}
+
+function buildCard(task, depth, cx, isTop) {
+    const { flagged, kidsOf, hasSibs, shown, standalone, byId, parentOf, seen, opts } = cx;
     const li = document.createElement('li');
     li.className = 'task-node';
+    if (seen.has(task.id)) return li;
+    seen.add(task.id);
 
-    const isMatch = matchMap.get(task.id);
-    const hasDescMatch = descMatchMap.get(task.id);
-    const isBreadcrumb = !isMatch && hasDescMatch;
-
+    const isFlag = Boolean(flagged.get(task.id));
     const row = document.createElement('div');
-    row.className = 'task-row';
-    row.style.marginInlineStart = `${depth * 20}px`;
-
-    if (isBreadcrumb) {
-        row.classList.add('muted-breadcrumb');
-    }
+    row.className = 'task-row cal-row-openable';
+    row.style.marginInlineStart = `${Math.min(depth, 8) * 20}px`;
+    if (!isFlag) row.classList.add('muted-breadcrumb', 'cal-dimmed');
 
     const main = document.createElement('div');
     main.className = 'task-main';
-
     const checkBtn = document.createElement('button');
     checkBtn.className = 'check-circle';
     checkBtn.type = 'button';
     checkBtn.setAttribute('aria-label', 'Complete it from Today or General');
-    // Phase 4.0: tasks are never completed from the calendar. Proof, prerequisites, recurrence and the 10 s undo all
-    // live in the Today and General lists, so the calendar only explains where to go.
-    checkBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        showCalendarCompleteNote();
-    });
-    row.classList.add('cal-row-openable');
+    // Phase 4.0: tasks are never completed from the calendar; the circle only explains where to go.
+    checkBtn.addEventListener('click', (e) => { e.stopPropagation(); showCalendarCompleteNote(); });
     row.addEventListener('click', () => openFromCalendar(task.id));
     window.TaskitatorIcons?.decorateTask?.({ li, row, checkBtn, task, depth });
     main.appendChild(checkBtn);
@@ -252,13 +267,13 @@ function buildAgendaNode(task, depth, allChildrenMap, matchMap, descMatchMap) {
     titleSpan.className = 'task-title';
     titleSpan.textContent = task.title;
     main.appendChild(titleSpan);
-    if (isMatch && earlyAppearance(task) === selectedDateStr) {
+
+    if (opts.showEarly && isFlag && earlyAppearance(task) === selectedDateStr && getNormalizedTaskDueDate(task) !== selectedDateStr) {
         const earlyBadge = document.createElement('span');
         earlyBadge.className = 'bonus-badge early-badge';
         earlyBadge.textContent = 'Early · due ' + getNormalizedTaskDueDate(task);
         main.appendChild(earlyBadge);
     }
-
     const proj = projects.find(p => p.id === (task.project_id || 'inbox'));
     if (proj && proj.id !== 'inbox') {
         const pBadge = document.createElement('span');
@@ -268,18 +283,72 @@ function buildAgendaNode(task, depth, allChildrenMap, matchMap, descMatchMap) {
         TaskitatorSafety.setProjectLabel(pBadge, proj);
         main.appendChild(pBadge);
     }
-
+    // A shown task with no siblings stands alone, so it links to its parent.
+    const pid = parentOf(task);
+    if (isTop && pid !== 'root') {
+        const link = document.createElement('button');
+        link.type = 'button';
+        link.className = 'cal-parent-link';
+        link.textContent = '↰ ' + (byId.get(pid)?.title || '');
+        link.title = 'Open parent';
+        link.addEventListener('click', (e) => { e.stopPropagation(); openFromCalendar(pid); });
+        main.appendChild(link);
+    }
     row.appendChild(main);
-    li.appendChild(row);
 
-    const kids = (allChildrenMap.get(task.id) || []).filter(k => matchMap.get(k.id) || descMatchMap.get(k.id));
-    if (kids.length > 0) {
-        const subUl = document.createElement('ul');
-        subUl.className = 'task-subtree';
-        kids.forEach(k => subUl.appendChild(buildAgendaNode(k, depth + 1, allChildrenMap, matchMap, descMatchMap)));
-        li.appendChild(subUl);
+    if (opts.assign && isFlag && !getNormalizedTaskDueDate(task)) {
+        const assignBtn = document.createElement('button');
+        assignBtn.className = 'icon-btn';
+        assignBtn.style.cssText = 'padding:2px 8px;font-size:0.75rem;';
+        assignBtn.textContent = 'Assign to Today';
+        assignBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            loadData();
+            const current = tasks.find(item => item.id === task.id && item.status === 'active');
+            if (current && !getNormalizedTaskDueDate(current)) {
+                current.due_date = new Date().toISOString().split('T')[0];
+                saveDataAndSync();
+            }
+            refreshCalendar();
+        });
+        row.appendChild(assignBtn);
     }
 
+    const kids = kidsOf(task.id);
+    const nested = kids.filter(k => hasSibs(k) && shown(k));
+    const hidden = kids.filter(k => !nested.includes(k) && !standalone(k));
+    let hiddenUl = null;
+    if (hidden.length) {
+        const arrow = document.createElement('button');
+        arrow.type = 'button';
+        arrow.className = 'cal-arrow';
+        arrow.setAttribute('aria-expanded', 'false');
+        arrow.setAttribute('aria-label', 'Show other subtasks');
+        arrow.textContent = '▸';
+        arrow.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const open = hiddenUl.hidden;
+            hiddenUl.hidden = !open;
+            arrow.textContent = open ? '▾' : '▸';
+            arrow.setAttribute('aria-expanded', String(open));
+        });
+        row.insertBefore(arrow, row.firstChild);
+    }
+    li.appendChild(row);
+
+    if (nested.length) {
+        const subUl = document.createElement('ul');
+        subUl.className = 'task-subtree';
+        nested.forEach(k => subUl.appendChild(buildCard(k, depth + 1, cx, false)));
+        li.appendChild(subUl);
+    }
+    if (hidden.length) {
+        hiddenUl = document.createElement('ul');
+        hiddenUl.className = 'task-subtree cal-hidden-group';
+        hiddenUl.hidden = true;
+        hidden.forEach(k => hiddenUl.appendChild(buildCard(k, depth + 1, cx, false)));
+        li.appendChild(hiddenUl);
+    }
     return li;
 }
 
@@ -310,64 +379,32 @@ function openFromCalendar(taskId) {
 
 function renderUnscheduledBacklog() {
     const list = document.getElementById('unscheduledListContainer');
-    list.innerHTML = '';
-
-    const unscheduledTasks = tasks.filter(t => t.status === 'active' && !getNormalizedTaskDueDate(t));
-    document.getElementById('unscheduledCountBadge').textContent = unscheduledTasks.length;
-
-    if (unscheduledTasks.length === 0) {
-        list.innerHTML = `<li style="color: var(--text-muted); font-size: 0.82rem; padding: 6px 0;">No unscheduled tasks.</li>`;
-        return;
-    }
-
-    unscheduledTasks.forEach(task => {
-        const li = document.createElement('li');
-        li.className = 'task-node';
-        li.style.marginBottom = '6px';
-
-        const row = document.createElement('div');
-        row.className = 'task-row';
-        row.style.padding = '8px 12px';
-
-        const main = document.createElement('div');
-        main.className = 'task-main';
-
-        const titleSpan = document.createElement('span');
-        titleSpan.className = 'task-title';
-        titleSpan.style.fontSize = '0.88rem';
-        titleSpan.textContent = task.title;
-        main.appendChild(titleSpan);
-
-        row.appendChild(main);
-
-        const assignBtn = document.createElement('button');
-        assignBtn.className = 'icon-btn';
-        assignBtn.style.padding = '2px 8px';
-        assignBtn.style.fontSize = '0.75rem';
-        assignBtn.textContent = 'Assign to Today';
-        assignBtn.addEventListener('click', (e) => {
-            e.stopPropagation();
-            loadData();
-            const current = tasks.find(item => item.id === task.id && item.status === 'active');
-            if (current && !getNormalizedTaskDueDate(current)) {
-                current.due_date = new Date().toISOString().split('T')[0];
-                saveDataAndSync();
-            }
-            refreshCalendar();
-        });
-        row.appendChild(assignBtn);
-
-        li.appendChild(row);
-        list.appendChild(li);
-    });
+    if (!list) return;
+    const active = tasks.filter(t => t.status === 'active');
+    const flagged = new Map(active.map(t => [t.id, !getNormalizedTaskDueDate(t)]));
+    document.getElementById('unscheduledCountBadge').textContent = active.filter(t => flagged.get(t.id)).length;
+    renderTreeInto(list, flagged, { empty: 'No unscheduled tasks.', assign: true });
 }
 
-function toggleUnscheduledCard() {
-    const card = document.getElementById('unscheduledCard');
-    card.classList.toggle('open');
-    const headerTitle = document.getElementById('unscheduledTitle');
-    headerTitle.textContent = card.classList.contains('open') ? '▾ Unscheduled Tasks' : '▸ Unscheduled Tasks';
+// Phase 7.12: Calendar / Unassigned tabs (same tab look as Plans / Drafts, with a short slide).
+function setCalendarTab(which) {
+    const cal = document.getElementById('calPaneCalendar'), un = document.getElementById('calPaneUnassigned');
+    const tc = document.getElementById('calTabCalendar'), tu = document.getElementById('calTabUnassigned');
+    if (!cal || !un) return;
+    const toUn = which === 'unassigned';
+    const was = un.hidden ? 'calendar' : 'unassigned';
+    if (was === which) return;
+    const show = toUn ? un : cal, hide = toUn ? cal : un;
+    hide.hidden = true;
+    show.classList.remove('cal-from-left', 'cal-from-right');
+    show.hidden = false;
+    show.classList.add(toUn ? 'cal-from-right' : 'cal-from-left');
+    tc.setAttribute('aria-selected', String(!toUn));
+    tu.setAttribute('aria-selected', String(toUn));
+    if (toUn) renderUnscheduledBacklog();
 }
+document.getElementById('calTabCalendar')?.addEventListener('click', () => setCalendarTab('calendar'));
+document.getElementById('calTabUnassigned')?.addEventListener('click', () => setCalendarTab('unassigned'));
 
 // Navigation Events
 document.getElementById('prevMonthBtn').addEventListener('click', () => {
@@ -401,7 +438,6 @@ window.addEventListener('taskitator-synced', () => {
     if (window.TaskitatorShell?.current() === 'calendar') refreshCalendar();
 });
 document.getElementById('calendarCompleteNoteClose')?.addEventListener('click', () => { const n = document.getElementById('calendarCompleteNote'); if (n) n.hidden = true; });
-document.querySelector('[data-cal-action-0]')?.addEventListener('click', function(){toggleUnscheduledCard()});
 window.renderCalendarView = refreshCalendar;
 })();
 // <<< MODULE_END: calendar.html >>>
