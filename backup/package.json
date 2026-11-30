@@ -1,0 +1,16 @@
+{
+  "name": "taskitator",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --experimental-global-webcrypto --test *.test.js uni/*.test.js",
+    "build": "node build.mjs",
+    "deploy:worker": "wrangler deploy --config wrangler.toml"
+  },
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "devDependencies": {
+    "wrangler": "4.153.0"
+  }
+}

@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="en" class="auth-pending">
+<head>
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'  https://*.clerk.accounts.com https://*.clerk.com https://clerk.mazendev.com https://challenges.cloudflare.com; script-src-attr 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://img.clerk.com; font-src 'self' data: https://*.clerk.accounts.com https://*.clerk.com https://clerk.mazendev.com https://challenges.cloudflare.com; connect-src 'self' https://taskitator-sync.spacexmzez.workers.dev https://*.protect.clerk.com:* https://clerk-telemetry.com https://*.clerk-telemetry.com https://*.clerk.accounts.com https://*.clerk.com https://clerk.mazendev.com https://challenges.cloudflare.com; frame-src https://*.clerk.accounts.com https://*.clerk.com https://clerk.mazendev.com https://challenges.cloudflare.com; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self' https://*.clerk.accounts.com https://*.clerk.com https://clerk.mazendev.com https://challenges.cloudflare.com; upgrade-insecure-requests">
+<script src="legacy-redirect.js"></script>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <style>.auth-pending body > :not(#authLoadingStatus){visibility:hidden}</style>
+    <title>Universe — Taskitator</title>
+    <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="uni/universe.css">
+    <link rel="manifest" href="manifest.json">
+<link rel="stylesheet" href="tutorial-spotlight.css">
+<link rel="icon" type="image/svg+xml" href="image/nature_sprites/favicon.svg">
+<link rel="stylesheet" href="palettes.css">
+<link rel="stylesheet" href="family-nature.css">
+<link rel="stylesheet" href="rtl.css">
+<script src="registry.js"></script>
+<script src="theme-boot.js"></script>
+<script src="i18n.js"></script>
+<script src="locales/ar.js"></script>
+<script defer src="icons.js"></script>
+<script defer src="nature.js"></script>
+<script defer src="motion.js"></script>
+<script defer src="ai-notice.js"></script>
+</head>
+<body>
+    <!-- Navigation Drawer -->
+    <div class="drawer-backdrop" id="drawerBackdrop"></div>
+    <aside class="sidebar-drawer" id="sidebarDrawer">
+        <div class="drawer-header">
+            <h2 class="drawer-brand tk-brand"><svg class="tk-brand-logo" viewBox="0 0 682.3 235.7" aria-hidden="true" focusable="false"><use href="#ic-brand-hybrid"></use></svg><span class="tk-sr">Taskitator</span></h2>
+        </div>
+        <nav class="drawer-links" id="drawerNavLinks">
+            <a href="index.html#today" class="drawer-item"><span class="icon"><svg class="tk-ic" aria-hidden="true" focusable="false"><use href="#ic-nav-today"></use></svg></span> Today</a>
+            <a href="index.html#general" class="drawer-item"><span class="icon"><svg class="tk-ic" aria-hidden="true" focusable="false"><use href="#ic-nav-general"></use></svg></span> General Tasks</a>
+            <a href="index.html#calendar" class="drawer-item"><span class="icon"><svg class="tk-ic" aria-hidden="true" focusable="false"><use href="#ic-nav-calendar"></use></svg></span> Calendar</a>
+            <a href="index.html#projects" class="drawer-item"><span class="icon"><svg class="tk-ic" aria-hidden="true" focusable="false"><use href="#ic-nav-projects"></use></svg></span> Projects</a>
+            <a href="index.html#stats" class="drawer-item"><span class="icon"><svg class="tk-ic" aria-hidden="true" focusable="false"><use href="#ic-nav-stats"></use></svg></span> Stats</a>
+            <a href="index.html#friends" class="drawer-item"><span class="icon"><svg class="tk-ic" aria-hidden="true" focusable="false"><use href="#ic-person"></use></svg></span> Friends</a>
+            <a href="index.html#trash" class="drawer-item"><span class="icon"><svg class="tk-ic" aria-hidden="true" focusable="false"><use href="#ic-nav-trash"></use></svg></span> Trash</a>
+            <a href="#" class="drawer-item" data-open-drafts><span class="icon"><svg class="tk-ic" aria-hidden="true" focusable="false"><use href="#ic-nav-drafts"></use></svg></span> Drafts<span data-draft-count></span></a>
+            <a href="components.html?view=universe" class="drawer-item active"><span class="icon"><svg class="tk-ic" aria-hidden="true" focusable="false"><use href="#ic-nav-universe"></use></svg></span> Universe</a>
+            <a href="index.html#sleep" class="drawer-item"><span class="icon"><svg class="tk-ic" aria-hidden="true" focusable="false"><use href="#ic-nav-sleep"></use></svg></span> Sleep Lock</a>
+            <a href="index.html#study-plans" class="drawer-item"><span class="icon"><svg class="tk-ic" aria-hidden="true" focusable="false"><use href="#ic-study"></use></svg></span> Study plans</a>
+            <a href="index.html#test-lab" class="drawer-item"><span class="icon"><svg class="tk-ic" aria-hidden="true" focusable="false"><use href="#ic-test"></use></svg></span> Test lab</a>
+            <a href="index.html#help" class="drawer-item"><span class="icon"><svg class="tk-ic" aria-hidden="true" focusable="false"><use href="#ic-nav-help"></use></svg></span> Help</a>
+            <a href="settings.html" class="drawer-item"><span class="icon"><svg class="tk-ic" aria-hidden="true" focusable="false"><use href="#ic-nav-settings"></use></svg></span> Settings</a>
+    </nav>
+    </aside>
+
+    <!-- Ari Copilot Drawer -->
+    <div class="copilot-backdrop" id="copilotBackdrop"></div>
+    <aside class="copilot-drawer" id="copilotDrawer">
+        <div class="copilot-header">
+            <div class="copilot-title-group">
+                <h3 id="workspaceCopilotTitle" style="margin:0; font-size:1rem;">Copilot</h3>
+            </div>
+            <button class="icon-btn" id="closeCopilotBtn">✕</button>
+        </div>
+        <div id="copilotStandbyView" style="padding:20px; text-align:center;">
+            <button id="startCopilotBtn" class="btn-primary">Wake Up Ari</button>
+        </div>
+        <div id="copilotChatView" class="copilot-chat-view">
+            <div class="copilot-messages" id="copilotMessages"></div>
+            <form class="copilot-input-bar" id="copilotForm">
+                <textarea id="copilotInput" rows="1" placeholder="Ask Ari..."></textarea>
+                <button type="submit" class="btn-primary">Send</button>
+            </form>
+        </div>
+    </aside>
+
+    <div class="app-container">
+        <header class="top-navbar">
+            <div class="nav-left">
+                <button class="icon-btn" id="openDrawerBtn" title="Menu"><svg class="tk-ic" aria-hidden="true" focusable="false"><use href="#ic-menu"></use></svg></button>
+                <h1 class="page-title" id="componentPageTitle">Universe</h1>
+            </div>
+            <div class="nav-right">
+                <button class="icon-btn" id="todayJumpBtn" style="display:none; font-size:0.8rem; padding:4px 10px;">Today</button>
+                <button class="icon-btn nav-link-btn" id="openCopilotNavBtn" title="Open Ari Assistant" aria-label="Open Ari Assistant"><span><svg class="tk-ic tk-ic-wide" aria-hidden="true" focusable="false"><use href="#ic-copilot"></use></svg></span><span class="nav-copilot-label" id="copilotNavNameLabel">Ari</span></button>
+            </div>
+        </header>
+
+
+<section id="componentView-universe" class="component-view-pane" style="display:none"><div id="universeWorkspace" class="universe-workspace" aria-label="Universe membership"></div></section>
+    </div>
+<div class="modal-overlay" id="addTaskModal">
+    <div class="modal-box">
+        <h3 style="margin-top: 0; color: var(--primary);" id="addTaskModalTitle">Create New Task</h3>
+        <form id="taskCreateForm">
+            <input type="hidden" id="creationParentId" value="">
+
+            <div class="form-group">
+                <label for="taskTitleInput">Task Title</label>
+                <input type="text" id="taskTitleInput" placeholder="What needs to be done?" required autocomplete="off">
+            </div>
+
+            <div class="form-group">
+                <label for="taskDescInput">Description</label>
+                <textarea id="taskDescInput" rows="2" placeholder="Add optional details..."></textarea>
+            </div>
+
+            <div class="form-group">
+                <label>Project</label>
+                <div id="createProjectCloud" class="priority-select-group"></div>
+            </div>
+
+            <div class="form-group">
+                <label>Priority</label>
+                <div id="createPriorityCloud" class="priority-select-group"></div>
+            </div>
+
+            <div class="form-group">
+                <label>Tags</label>
+                <div id="createTagCloud" class="tag-select-cloud"></div>
+                <div class="quick-add-tag-group">
+                    <input type="text" id="createQuickTagInput" class="quick-add-tag-input" placeholder="Quick add tag..." autocomplete="off">
+                    <button type="button" class="icon-btn" id="createQuickTagBtn" style="padding: 4px 10px; font-size: 0.8rem;">+ Add</button>
+                </div>
+            </div>
+
+            <div class="form-group" id="criteriaBoxContainer" style="display: none;">
+                <label for="taskCriteriaInput">Proof Criteria &lt;PC&gt;</label>
+                <textarea id="taskCriteriaInput" rows="2" placeholder="Visual verification requirements..."></textarea>
+            </div>
+
+            <div class="form-group">
+                <label for="taskDueDateInput">Due Date</label>
+                <input type="date" id="taskDueDateInput">
+            </div>
+
+            <div class="form-group">
+                <label style="display: flex; align-items: center; gap: 8px; cursor: pointer;">
+                    <input type="checkbox" id="aiLockCheckbox">
+                    <span>Require AI Proof Verification (Irrevocable)</span>
+                </label>
+            </div>
+
+            <div class="task-modal-actions task-modal-actions-create">
+                <button type="button" class="icon-btn" id="closeAddTaskModalBtn">Cancel</button>
+                <button type="button" class="icon-btn" id="saveTaskDraftBtn" title="Keep this form for later. Nothing is created or locked.">Draft</button>
+                <button type="submit" class="icon-btn" id="submitTaskCreateBtn" style="background: var(--primary); color: #fff; border: none; font-weight: 600;">Save Task</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Modal: Task Detail & Edit Panel -->
+<div class="modal-overlay" id="taskDetailModal">
+    <div class="modal-box">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px;">
+            <h3 style="margin: 0; color: var(--primary);" id="detailTaskTitleHeader">Task Details</h3>
+            <span id="detailLockStatusBadge"></span>
+        </div>
+
+        <div class="form-group">
+            <label for="editTaskTitle">Title</label>
+            <input type="text" id="editTaskTitle">
+        </div>
+
+        <div class="form-group">
+            <label for="editTaskDesc">Description</label>
+            <textarea id="editTaskDesc" rows="2"></textarea>
+        </div>
+
+        <div class="form-group">
+            <label>Project</label>
+            <div id="editProjectCloud" class="priority-select-group"></div>
+        </div>
+
+        <div class="form-group">
+            <label>Priority</label>
+            <div id="editPriorityCloud" class="priority-select-group"></div>
+        </div>
+
+        <div class="form-group">
+            <label>Tags</label>
+            <div id="editTagCloud" class="tag-select-cloud"></div>
+        </div>
+
+        <div class="form-group">
+            <label for="editTaskDueDate">Due Date</label>
+            <input type="date" id="editTaskDueDate">
+        </div>
+
+        <div class="task-modal-actions task-modal-actions-edit">
+            <button type="button" class="icon-btn" id="deleteFromDetailBtn" style="color: var(--danger); border-color: #7f1d1d;">Delete Task</button>
+            <button type="button" class="icon-btn" id="closeDetailModalBtn">Cancel</button>
+            <button type="button" class="icon-btn" id="saveEditDraftBtn" title="Keep these edits for later. The task itself is unchanged until you press Save Changes.">Draft</button>
+            <button type="button" class="icon-btn" id="saveTaskDetailsBtn" style="background: var(--primary); color: #fff; border: none; font-weight: 600;">Save Changes</button>
+        </div>
+    </div>
+</div>
+
+<!-- Audit Modal -->
+<div class="modal-overlay" id="auditModal">
+    <div class="modal-box">
+        <h3 style="margin-top: 0; color: var(--primary);">Submit AI Verification Proof</h3>
+        <p id="auditTaskTitleDisplay" style="font-weight: 600; margin-bottom: 6px;"></p>
+        <div id="auditCriteriaDisplay" style="font-size: 0.825rem; color: var(--text-muted); margin-bottom: 14px; background: var(--card-subtle); padding: 10px; border-radius: 6px; border: 1px solid var(--border-color);"></div>
+
+        <div class="form-group">
+            <label>Upload Proof (8 MB per photo or 30 MB per PDF):</label>
+            <input type="file" id="auditImageInput" accept="image/*,application/pdf">
+        </div>
+
+        <div class="form-group">
+            <label>Optional Note / Clarification:</label>
+            <textarea id="auditContextInput" rows="2" placeholder="Any details for the auditor..."></textarea>
+        </div>
+
+        <div id="auditFeedbackContainer" style="display: none;"></div>
+
+        <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px;">
+            <button type="button" class="icon-btn" id="closeAuditModalBtn">Cancel</button>
+            <button type="button" class="icon-btn" id="submitProofBtn" style="background: var(--primary); color: #fff; border: none; font-weight: 600;">Submit Proof</button>
+        </div>
+    </div>
+</div>
+    <script type="text/taskitator-script" src="uni/universe-space.js"></script>
+    <script type="text/taskitator-script" src="uni/universe-widgets.js"></script>
+    <script type="text/taskitator-script" src="uni/universe-tasks-ui.js"></script>
+    <script type="text/taskitator-script" src="uni/universe-archive.js"></script>
+    <script type="text/taskitator-script" src="uni/universe-release-ui.js"></script>
+    <script type="text/taskitator-script" src="uni/universe-community-ui.js"></script>
+    <script type="text/taskitator-script" src="uni/universe-shell.js"></script>
+    <script type="text/taskitator-script" src="uni/universe-ui.js"></script>
+<script type="text/taskitator-script" src="pro.js"></script>
+    <script type="text/taskitator-script" src="pro/smart-study.js"></script>
+    <script type="text/taskitator-script" src="pro/early-bonus.js"></script>
+    <script type="text/taskitator-script" src="pro/labels.js"></script>
+    <script type="text/taskitator-script" src="pro/study-import.js"></script>
+    <script type="text/taskitator-script" src="pro/status-count.js"></script>
+    <script type="text/taskitator-script" src="date-filter.js"></script>
+    <script type="text/taskitator-script" src="parent-picker.js"></script>
+    <script type="text/taskitator-script" src="pro/study-plan.js"></script>
+    <script type="text/taskitator-script" src="pro/study-schedule.js"></script>
+    <script type="text/taskitator-script" src="task-drafts.js"></script>
+    <script type="text/taskitator-script" src="saved-criteria.js"></script>
+    <script type="text/taskitator-script" src="components.js"></script>
+    <script type="text/taskitator-script" src="uni/focus-timer.js"></script>
+    <script type="text/taskitator-script" src="copilot-knowledge.js?v=ck-6"></script>
+    <script type="text/taskitator-script" src="app.js"></script>
+    <script type="text/taskitator-script" src="universe-page.js"></script>
+    <script type="text/taskitator-script" src="tutorial-spotlight.js"></script>
+<script type="text/taskitator-script" src="tutorial-integration.js"></script>
+<script defer src="core.js"></script>
+</body>
+</html>

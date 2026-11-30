@@ -1,0 +1,25 @@
+{
+  "name": "Taskitator",
+  "short_name": "Taskitator",
+  "lang": "en",
+  "dir": "auto",
+  "start_url": "index.html",
+  "display": "standalone",
+  "background_color": "#0a1119",
+  "theme_color": "#0a1119",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "icon/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "icon/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
