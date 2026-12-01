@@ -1116,6 +1116,8 @@
         "Send a sample proof to see how the AI auditor reads this criteria. The test uses the exact same audit as a real proof and returns the same verdicts. It doesn't save, complete or lock the task.": "أرسل إثباتًا تجريبيًا لترى كيف يقرأ مدقق الذكاء الاصطناعي هذه المعايير. يستخدم الاختبار التدقيق نفسه للإثبات الحقيقي ويعطي الأحكام نفسها. لا يحفظ المهمة ولا يكملها ولا يقفلها.",
         "Server response": "استجابة الخادم",
         "Sessions before large break": "الجلسات قبل الاستراحة الطويلة",
+        "Total sessions": "إجمالي الجلسات",
+        "Large break every N sessions": "استراحة طويلة كل N جلسات",
         "Set up AI": "إعداد الذكاء الاصطناعي",
         "Set up the endpoint details and enforce synchronous execution.": "اضبط تفاصيل نقطة الاتصال وافرض التنفيذ المتزامن.",
         "Set up your workspace": "جهّز مساحة عملك",

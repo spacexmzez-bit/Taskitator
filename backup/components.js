@@ -3577,6 +3577,8 @@ window.TaskitatorComponents = Object.freeze({
                         window.TaskitatorNotify(err.message); if(submitBtn){submitBtn.disabled=false, submitBtn.classList.toggle('is-loading', false);submitBtn.textContent='Save Task';} return;
                     }
                     host.tasks.save();
+                    // Phase 7.13: the created event fires before this save, so other views (Calendar) must hear again once the task is stored.
+                    window.dispatchEvent(new CustomEvent('taskitator-tasks-updated', { detail: { id: newTaskId } }));
                     if (submitBtn) {
                         submitBtn.disabled = false, submitBtn.classList.toggle('is-loading', false);
                         submitBtn.textContent = 'Save Task';

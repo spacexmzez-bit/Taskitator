@@ -6501,10 +6501,10 @@ html[data-motion] .race-badge{transition:none}
 
 /* Phase 7.11: create a task from a calendar day (tablet and desktop) */
 .calendar-cell { position: relative; }
-.cal-cell-add { position: absolute; top: 2px; inset-inline-end: 2px; width: 22px; height: 22px; border-radius: 50%; border: 1px solid var(--border-color); background: var(--card-bg); color: var(--text-color); font-size: 0.95rem; line-height: 1; padding: 0; cursor: pointer; opacity: 0; transition: opacity .12s; }
-.calendar-cell:hover .cal-cell-add, .calendar-cell.selected .cal-cell-add, .cal-cell-add:focus-visible { opacity: 1; }
-.calendar-cell.empty .cal-cell-add { display: none; }
-@media (hover: none) and (max-width: 600px) { .calendar-cell:not(.selected) .cal-cell-add { display: none; } }
+#shellTitleRow:has(#calTitleActions:not([hidden])) { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.cal-title-actions { display: inline-flex; gap: 6px; flex-shrink: 0; }
+.cal-title-actions .icon-btn { font-size: 0.8rem; padding: 4px 10px; }
+@media (max-width: 600px) { .cal-refresh-label { display: none; } }
 .cal-add-btn { margin-inline-start: auto; }
 @media (max-width: 600px) { .cal-add-btn { padding: 4px 8px; } }
 

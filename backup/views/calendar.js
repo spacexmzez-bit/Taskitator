@@ -139,17 +139,9 @@ function renderCalendar() {
         }
         cell.appendChild(dotsRow);
 
-        // Phase 7.11: a "+" on each day (shown on hover, and always on the selected day) and double-click both create a task for that day.
-        const addBtn = document.createElement('button');
-        addBtn.type = 'button';
-        addBtn.className = 'cal-cell-add';
-        addBtn.textContent = '+';
-        addBtn.setAttribute('aria-label', 'New task on ' + dateStr);
-        addBtn.addEventListener('click', (e) => { e.stopPropagation(); selectedDateStr = dateStr; createFromCalendar(dateStr); });
-        cell.appendChild(addBtn);
-        cell.addEventListener('dblclick', () => { selectedDateStr = dateStr; createFromCalendar(dateStr); });
-
+        // Phase 7.13.1: the first press on a date only selects it; any further press on the selected date opens creation.
         cell.addEventListener('click', () => {
+            if (selectedDateStr === dateStr) { createFromCalendar(dateStr); return; }
             selectedDateStr = dateStr;
             renderCalendar();
             renderAgenda();
@@ -211,6 +203,7 @@ function renderAgenda() {
 // Children that are not shown sit in a collapsed, dimmed group behind an arrow.
 function renderTreeInto(list, flagged, opts = {}) {
     list.innerHTML = '';
+    opts.pane = opts.pane || 'cal';
     const active = tasks.filter(t => t.status === 'active');
     const byId = new Map(active.map(t => [t.id, t]));
     const parentOf = t => (t.parent_id && byId.has(t.parent_id)) ? t.parent_id : 'root';
@@ -238,6 +231,8 @@ function renderTreeInto(list, flagged, opts = {}) {
     roots.forEach(t => list.appendChild(buildCard(t, 0, { flagged, kidsOf, hasSibs, shown, standalone, byId, parentOf, seen, opts }, true)));
 }
 
+// In-memory open/closed state per tab and task (cleared on reload by design).
+const calOpen = new Map();
 function buildCard(task, depth, cx, isTop) {
     const { flagged, kidsOf, hasSibs, shown, standalone, byId, parentOf, seen, opts } = cx;
     const li = document.createElement('li');
@@ -249,7 +244,7 @@ function buildCard(task, depth, cx, isTop) {
     const row = document.createElement('div');
     row.className = 'task-row cal-row-openable';
     row.style.marginInlineStart = `${Math.min(depth, 8) * 20}px`;
-    if (!isFlag) row.classList.add('muted-breadcrumb', 'cal-dimmed');
+    if (!isFlag) row.classList.add('cal-dimmed'); // dimmed rows are fully normal: no pointer-events block
 
     const main = document.createElement('div');
     main.className = 'task-main';
@@ -314,41 +309,45 @@ function buildCard(task, depth, cx, isTop) {
         row.appendChild(assignBtn);
     }
 
+    // Phase 7.13: every task with children has its own free toggle. Open/closed state is per task, per tab, and lives in memory only (a reload resets it).
+    // Shown (nested) children start open; the other children start closed. Every child stays reachable either way.
     const kids = kidsOf(task.id);
     const nested = kids.filter(k => hasSibs(k) && shown(k));
     const hidden = kids.filter(k => !nested.includes(k) && !standalone(k));
-    let hiddenUl = null;
-    if (hidden.length) {
+    const stateKey = (opts.pane || 'cal') + ':' + task.id;
+    let subUl = null, hiddenUl = null;
+    if (kids.length) {
         const arrow = document.createElement('button');
         arrow.type = 'button';
         arrow.className = 'cal-arrow';
-        arrow.setAttribute('aria-expanded', 'false');
-        arrow.setAttribute('aria-label', 'Show other subtasks');
-        arrow.textContent = '▸';
-        arrow.addEventListener('click', (e) => {
-            e.stopPropagation();
-            const open = hiddenUl.hidden;
-            hiddenUl.hidden = !open;
-            arrow.textContent = open ? '▾' : '▸';
+        arrow.setAttribute('aria-label', 'Show or hide subtasks');
+        const isOpen = () => calOpen.has(stateKey) ? calOpen.get(stateKey) : nested.length > 0;
+        const apply = () => {
+            const open = isOpen();
+            if (subUl) subUl.hidden = !open;
+            if (hiddenUl) hiddenUl.hidden = !open;
+            arrow.textContent = open ? '\u25BE' : '\u25B8';
             arrow.setAttribute('aria-expanded', String(open));
-        });
+        };
+        arrow.addEventListener('click', (e) => { e.stopPropagation(); calOpen.set(stateKey, !isOpen()); apply(); });
         row.insertBefore(arrow, row.firstChild);
+        li.appendChild(row);
+        if (nested.length) {
+            subUl = document.createElement('ul');
+            subUl.className = 'task-subtree';
+            nested.forEach(k => subUl.appendChild(buildCard(k, depth + 1, cx, false)));
+            li.appendChild(subUl);
+        }
+        if (hidden.length) {
+            hiddenUl = document.createElement('ul');
+            hiddenUl.className = 'task-subtree cal-hidden-group';
+            hidden.forEach(k => hiddenUl.appendChild(buildCard(k, depth + 1, cx, false)));
+            li.appendChild(hiddenUl);
+        }
+        apply();
+        return li;
     }
     li.appendChild(row);
-
-    if (nested.length) {
-        const subUl = document.createElement('ul');
-        subUl.className = 'task-subtree';
-        nested.forEach(k => subUl.appendChild(buildCard(k, depth + 1, cx, false)));
-        li.appendChild(subUl);
-    }
-    if (hidden.length) {
-        hiddenUl = document.createElement('ul');
-        hiddenUl.className = 'task-subtree cal-hidden-group';
-        hiddenUl.hidden = true;
-        hidden.forEach(k => hiddenUl.appendChild(buildCard(k, depth + 1, cx, false)));
-        li.appendChild(hiddenUl);
-    }
     return li;
 }
 
@@ -383,7 +382,7 @@ function renderUnscheduledBacklog() {
     const active = tasks.filter(t => t.status === 'active');
     const flagged = new Map(active.map(t => [t.id, !getNormalizedTaskDueDate(t)]));
     document.getElementById('unscheduledCountBadge').textContent = active.filter(t => flagged.get(t.id)).length;
-    renderTreeInto(list, flagged, { empty: 'No unscheduled tasks.', assign: true });
+    renderTreeInto(list, flagged, { empty: 'No unscheduled tasks.', assign: true, pane: 'un' });
 }
 
 // Phase 7.12: Calendar / Unassigned tabs (same tab look as Plans / Drafts, with a short slide).
@@ -429,11 +428,17 @@ function refreshCalendar() {
     renderCalendar();
     renderAgenda();
 }
+document.getElementById('calRefreshBtn')?.addEventListener('click', refreshCalendar);
 document.getElementById('calAddTaskBtn')?.addEventListener('click', () => createFromCalendar(selectedDateStr));
-// Phase 7.11: a task created, edited or deleted while the calendar is showing refreshes the grid and agenda.
-for (const ev of ['taskitator-task-created', 'taskitator-tasks-updated']) {
-    window.addEventListener(ev, () => { if (window.TaskitatorShell?.current() === 'calendar') refreshCalendar(); });
+// Phase 7.11/7.13: a task created, edited or deleted while the calendar is showing refreshes the grid and agenda.
+// Refreshes are batched into one frame-late run so they read the tasks after the other view has saved them.
+let calRefreshTimer = null;
+function scheduleCalendarRefresh() {
+    if (window.TaskitatorShell?.current() !== 'calendar') return;
+    clearTimeout(calRefreshTimer);
+    calRefreshTimer = setTimeout(() => { if (window.TaskitatorShell?.current() === 'calendar') refreshCalendar(); }, 60);
 }
+for (const ev of ['taskitator-task-created', 'taskitator-tasks-updated']) window.addEventListener(ev, scheduleCalendarRefresh);
 window.addEventListener('taskitator-synced', () => {
     if (window.TaskitatorShell?.current() === 'calendar') refreshCalendar();
 });
