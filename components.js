@@ -2741,6 +2741,17 @@ window.TaskitatorComponents = Object.freeze({
                 q.newTags.forEach(t => host.catalogs.addTag(t));
                 return q;
             };
+            // Phase 7.14: resolves one typed token exactly as the parser does. Returns {kind, value, raw} or null (unknown names stay text).
+            const nlpEntryFor = tok => {
+                const M = window.TaskitatorNlpMatch || globalThis.TaskitatorNlpMatch;
+                if (!M?.parseQuick) return null;
+                const one = M.parseQuick(tok, host.catalogs, n => window.TaskitatorI18n?.translateText?.(n) || n);
+                if (one.bonus) return { kind: 'bonus', value: null, raw: '$$' };
+                if (one.priority) return { kind: 'priority', value: one.priority.id, raw: tok };
+                if (one.project) return { kind: 'project', value: one.project.id, raw: tok };
+                if (one.tags.length) return { kind: 'tag', value: one.tags[0], raw: tok, isNew: one.newTags.includes(one.tags[0]) };
+                return null;
+            };
             // Removable chips for a quick subtask's priority, project and tags. `defaults` are the values that need no chip.
             const quickChipNodes = window.TaskitatorQuickChips = (v, defaults, onRemove) => {
                 const nodes = [], esc = s => TaskitatorSafety.escapeHtml(s);
@@ -2770,7 +2781,15 @@ window.TaskitatorComponents = Object.freeze({
                 div.style.flexWrap = 'wrap';
                 const q = quickParse(rawText);
                 // Phase 7.10: the parsed values live on the row (not in the text); chips under the row remove them one by one.
-                div._quick = { bonus: q.bonus, priority_id: q.priority ? q.priority.id : null, project_id: q.project ? q.project.id : null, tags: q.tags.slice() };
+                div._quick = { bonus: q.bonus, priority_id: q.priority ? q.priority.id : null, project_id: q.project ? q.project.id : null, tags: q.tags.slice(), raw: [] };
+                // Phase 7.14: the literal token behind each resolved value, so removing its chip can put it back into the text.
+                {
+                    const M = window.TaskitatorNlpMatch || globalThis.TaskitatorNlpMatch;
+                    for (const tok of String(rawText).match(/\$\$|[#!@][\p{L}\p{N}\p{M}_.\-]+/gu) || []) {
+                        const entry = M?.parseQuick ? nlpEntryFor(tok) : null;
+                        if (entry) div._quick.raw.push(entry);
+                    }
+                }
                 div.innerHTML = `
                                 <input type="text" class="subtask-input-title" value="${TaskitatorSafety.escapeHtml(q.text)}" style="flex: 1; padding: 6px; border-radius: 6px; border: 1px solid var(--border-color); background: var(--card-bg); color: var(--text-color);" required>
                                 <button type="button" class="action-del-btn">✕</button>
@@ -2785,15 +2804,49 @@ window.TaskitatorComponents = Object.freeze({
                         const b = document.createElement('span');
                         b.className = 'nlp-chip nlp-bonus'; b.dataset.type = 'bonus'; b.setAttribute('contenteditable', 'false');
                         b.innerHTML = '<svg class="tk-ic" aria-hidden="true" focusable="false"><use href="#ic-bonus"></use></svg> Bonus <button type="button" class="nlp-chip-remove" aria-label="Remove">&times;</button>';
-                        b.querySelector('button').addEventListener('click', e => { e.preventDefault(); v.bonus = false; drawChips(); });
+                        b.querySelector('button').addEventListener('click', e => { e.preventDefault(); restoreRaw('bonus', null); v.bonus = false; drawChips(); });
                         chipsEl.appendChild(b);
                     }
                     quickChipNodes({ priority_id: v.priority_id, project_id: v.project_id, tags: v.tags }, { priority: null, project: null }, (kind, value) => {
+                        restoreRaw(kind, value);
                         if (kind === 'tag') v.tags = v.tags.filter(t => t !== value); else v[kind + '_id'] = null;
                         drawChips();
                     }).forEach(n => chipsEl.appendChild(n));
                     chipsEl.hidden = !chipsEl.childNodes.length;
                 };
+                // Phase 7.14: removing a chip puts its literal token back into the row's text, so it can be typed again.
+                const titleInput = div.querySelector('.subtask-input-title');
+                const restoreRaw = (kind, value) => {
+                    const hit = div._quick.raw.find(x => x.kind === kind && (kind !== 'tag' || x.value === value));
+                    if (!hit) return;
+                    div._quick.raw = div._quick.raw.filter(x => x !== hit);
+                    const text = titleInput.value.replace(/\s+$/, '');
+                    titleInput.value = (text ? text + ' ' : '') + hit.raw;
+                };
+                // Phase 7.14: pressing space after a token that resolves turns it into a chip. Unknown names stay literal text.
+                // New tags are accepted (stored like the parser stores them); a newer chip of priority or project replaces the older one.
+                titleInput.addEventListener('keydown', e => {
+                    if (e.key !== ' ' || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
+                    const pos = titleInput.selectionStart ?? titleInput.value.length;
+                    const m = titleInput.value.slice(0, pos).match(/(?:^|\s)(\$\$|[#!@][\p{L}\p{N}\p{M}_.\-]+)$/u);
+                    if (!m) return;
+                    const entry = nlpEntryFor(m[1]);
+                    if (!entry) return;
+                    e.preventDefault();
+                    const start = pos - m[1].length;
+                    titleInput.value = titleInput.value.slice(0, start) + titleInput.value.slice(pos);
+                    titleInput.setSelectionRange(start, start);
+                    const v = div._quick;
+                    if (entry.kind === 'bonus') { v.bonus = true; v.raw = v.raw.filter(x => x.kind !== 'bonus'); }
+                    else if (entry.kind === 'priority') { v.priority_id = entry.value; v.raw = v.raw.filter(x => x.kind !== 'priority'); }
+                    else if (entry.kind === 'project') { v.project_id = entry.value; v.raw = v.raw.filter(x => x.kind !== 'project'); }
+                    else {
+                        if (entry.isNew) host.catalogs.addTag(entry.value);
+                        if (!v.tags.includes(entry.value)) v.tags.push(entry.value);
+                    }
+                    if (!(entry.kind === 'tag' && v.raw.some(x => x.kind === 'tag' && x.value === entry.value))) v.raw.push(entry);
+                    drawChips();
+                });
                 drawChips();
                 div.querySelector('.action-del-btn').addEventListener('click', () => div.remove());
                 subtaskBuilderList.appendChild(div);

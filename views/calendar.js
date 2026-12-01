@@ -10,6 +10,15 @@ let projects = [];
 let currentDate = new Date();
 let selectedDateStr = new Date().toISOString().split('T')[0];
 
+// Phase 7.14: calendar multiselect. Off until the Select button turns it on. Keys are strings (task ids as data attributes).
+let selectMode = false;
+const selectedIds = new Set();
+const BULK_PRIORITY_DEFAULTS = [
+    { id: 'prio_high', name: 'High', rank: 1 },
+    { id: 'prio_med', name: 'Medium', rank: 2 },
+    { id: 'prio_low', name: 'Low', rank: 3 }
+];
+
 function isCalendarWorkspaceAllowed() {
     if (/[?&]view=(?:legal|compare|privacy|terms)(?:&|$)/i.test(window.location?.search || '')) return false;
     if (typeof window.TaskitatorAuth !== 'undefined') {
@@ -243,6 +252,7 @@ function buildCard(task, depth, cx, isTop) {
     const isFlag = Boolean(flagged.get(task.id));
     const row = document.createElement('div');
     row.className = 'task-row cal-row-openable';
+    row.dataset.taskId = String(task.id);
     row.style.marginInlineStart = `${Math.min(depth, 8) * 20}px`;
     if (!isFlag) row.classList.add('cal-dimmed'); // dimmed rows are fully normal: no pointer-events block
 
@@ -254,8 +264,22 @@ function buildCard(task, depth, cx, isTop) {
     checkBtn.setAttribute('aria-label', 'Complete it from Today or General');
     // Phase 4.0: tasks are never completed from the calendar; the circle only explains where to go.
     checkBtn.addEventListener('click', (e) => { e.stopPropagation(); showCalendarCompleteNote(); });
-    row.addEventListener('click', () => openFromCalendar(task.id));
+    // Phase 7.14: in select mode a row toggles its selection; dimmed context rows can't be selected.
+    row.addEventListener('click', () => { if (!selectMode) openFromCalendar(task.id); else if (isFlag) toggleSelected(task.id); });
     window.TaskitatorIcons?.decorateTask?.({ li, row, checkBtn, task, depth });
+    if (selectMode) {
+        checkBtn.hidden = true;
+        const pick = document.createElement('input');
+        pick.type = 'checkbox';
+        pick.className = 'cal-select-check';
+        pick.checked = selectedIds.has(String(task.id));
+        pick.disabled = !isFlag;
+        pick.setAttribute('aria-label', 'Select ' + task.title);
+        pick.addEventListener('click', e => e.stopPropagation());
+        pick.addEventListener('change', () => toggleSelected(task.id));
+        main.appendChild(pick);
+        if (selectedIds.has(String(task.id))) row.classList.add('cal-selected');
+    }
     main.appendChild(checkBtn);
 
     const titleSpan = document.createElement('span');
@@ -427,9 +451,146 @@ function refreshCalendar() {
     loadData();
     renderCalendar();
     renderAgenda();
+    updateBulkBar();
 }
 document.getElementById('calRefreshBtn')?.addEventListener('click', refreshCalendar);
 document.getElementById('calAddTaskBtn')?.addEventListener('click', () => createFromCalendar(selectedDateStr));
+
+// ---- Phase 7.14: calendar multiselect -------------------------------------------------------------------------------
+// Bulk rules live in bulk-actions.js (same guards as the Tasks batch bar). This section only collects the selection,
+// builds the rule primitives from the stored settings, and writes the result back.
+function setSelectMode(on) {
+    selectMode = Boolean(on);
+    if (!selectMode) selectedIds.clear();
+    const btn = document.getElementById('calSelectBtn');
+    if (btn) { btn.setAttribute('aria-pressed', String(selectMode)); btn.classList.toggle('active', selectMode); }
+    const bar = document.getElementById('calBulkBar');
+    if (bar) bar.hidden = !selectMode;
+    refreshCalendar();
+}
+function visibleSelectableIds() {
+    return [...document.querySelectorAll('.task-row[data-task-id]')]
+        .filter(r => !r.closest('[hidden]') && r.querySelector('.cal-select-check') && !r.querySelector('.cal-select-check').disabled)
+        .map(r => r.dataset.taskId);
+}
+function syncSelectionDom() {
+    document.querySelectorAll('.task-row[data-task-id]').forEach(r => {
+        const on = selectedIds.has(r.dataset.taskId);
+        r.classList.toggle('cal-selected', on);
+        const c = r.querySelector('.cal-select-check');
+        if (c) c.checked = on;
+    });
+}
+function toggleSelected(id) {
+    const key = String(id);
+    if (selectedIds.has(key)) selectedIds.delete(key); else selectedIds.add(key);
+    syncSelectionDom();
+    updateBulkBar();
+}
+function toggleSelectAllVisible() {
+    const visible = visibleSelectableIds();
+    const allOn = visible.length > 0 && visible.every(id => selectedIds.has(id));
+    visible.forEach(id => (allOn ? selectedIds.delete(id) : selectedIds.add(id)));
+    syncSelectionDom();
+    updateBulkBar();
+}
+function bulkPriorities() {
+    try {
+        const s = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}');
+        if (Array.isArray(s.custom_priorities) && s.custom_priorities.length) return s.custom_priorities;
+    } catch (e) { /* fall through to defaults */ }
+    return BULK_PRIORITY_DEFAULTS;
+}
+function updateBulkBar() {
+    const count = document.getElementById('calBulkCount');
+    if (count) count.textContent = `${selectedIds.size} selected`;
+    const visible = visibleSelectableIds();
+    const all = document.getElementById('calBulkSelectAll');
+    if (all) all.textContent = visible.length && visible.every(id => selectedIds.has(id)) ? 'Deselect all' : 'Select all';
+    const op = document.getElementById('calBulkOp')?.value;
+    const show = (id, on) => { const el = document.getElementById(id); if (el) el.hidden = !on; };
+    show('calBulkTags', op === 'tags');
+    show('calBulkPriority', op === 'priority');
+    show('calBulkDate', op === 'due' || op === 'early');
+    const prio = document.getElementById('calBulkPriority');
+    if (prio && op === 'priority') prio.replaceChildren(...bulkPriorities().map(p => new Option(p.name, p.id)));
+}
+function bulkContext() {
+    // Reads the `tasks` that applyBulk already loaded. Reloading here would swap the array out from under the caller.
+    let settings = {};
+    try { settings = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}') || {}; } catch (e) { settings = {}; }
+    const SC = window.TaskitatorStatusCount;
+    const today = TaskitatorRecurrence.today(Date.now(), Number(settings.day_start_hour) || 0);
+    const bypass = Boolean(window.TaskitatorEngine?.EmergencyManager?.isBypassActive?.());
+    const byId = new Map(tasks.map(t => [t.id, t]));
+    const bonus = SC ? SC.bonusIds(tasks) : new Set();
+    const pending = Boolean(!bypass && SC && SC.pending(tasks, today, settings));
+    const shieldedAncestor = id => {
+        let cur = byId.get(id);
+        const seen = new Set();
+        while (cur && cur.parent_id) {
+            if (seen.has(cur.id)) break;
+            seen.add(cur.id);
+            const parent = byId.get(cur.parent_id);
+            if (!parent) break;
+            if (parent.strict_prerequisites) return parent;
+            cur = parent;
+        }
+        return null;
+    };
+    return {
+        today, bypass,
+        deletionError: id => window.TaskitatorSafety?.deletionError(tasks, id, bypass) || null,
+        onTrash: id => window.ExemplarStore?.deleteExemplar?.(id),
+        deadline: window.TaskitatorDeadline,
+        early: window.TaskitatorEarly,
+        shieldedAncestor,
+        stopsCounting: t => pending && SC.dueNow(byId, t, today) && SC.counts(byId, t, settings, bonus) && !SC.counts(byId, { ...t, is_bonus: true }, settings, new Set([t.id])),
+        isBonusTask: t => bonus.has(t.id),
+        statusLimited: Boolean(SC && SC.mode(settings) === 'limited'),
+        statusLocked: pending,
+        statusCurrent: t => (bonus.has(t.id) ? (typeof t.status_count === 'boolean' ? t.status_count : SC.bonusCount(settings)) : SC.effective(byId, t)),
+        dueNow: t => SC.dueNow(byId, t, today),
+    };
+}
+async function applyBulk() {
+    const B = window.TaskitatorBulk;
+    loadData();
+    const op = document.getElementById('calBulkOp')?.value;
+    const ids = tasks.filter(t => selectedIds.has(String(t.id))).map(t => t.id);
+    if (!B || !ids.length) { window.TaskitatorNotify?.('Select at least one task first.'); return; }
+    let value = null;
+    if (op === 'tags') value = (document.getElementById('calBulkTags')?.value || '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
+    if (op === 'priority') {
+        value = document.getElementById('calBulkPriority')?.value || null;
+        if (!value) { window.TaskitatorNotify?.('Choose a priority.'); return; }
+    }
+    if (op === 'due' || op === 'early') value = document.getElementById('calBulkDate')?.value || '';
+    if (op === 'delete') {
+        const ok = await window.TaskitatorConfirm({
+            title: `Delete ${ids.length} task${ids.length === 1 ? '' : 's'}?`,
+            message: 'These tasks and all their subtasks will move to Trash.',
+            confirmLabel: 'Delete', tone: 'danger'
+        });
+        if (!ok) return;
+    }
+    let result;
+    try { result = B.apply(tasks, ids, op, value, bulkContext()); }
+    catch (err) { window.TaskitatorNotify?.(err.message); return; }
+    if (result.changed) saveDataAndSync();
+    const parts = [`${result.changed} updated.`];
+    if (result.skipped.length) parts.push(`${result.skipped.length} skipped: ${result.skipped.slice(0, 3).map(x => `"${x.title}" (${x.reason})`).join('; ')}`);
+    window.TaskitatorNotify?.(parts.join(' '));
+    setSelectMode(false);
+}
+document.getElementById('calSelectBtn')?.addEventListener('click', () => setSelectMode(!selectMode));
+document.getElementById('calBulkCancel')?.addEventListener('click', () => setSelectMode(false));
+document.getElementById('calBulkSelectAll')?.addEventListener('click', toggleSelectAllVisible);
+document.getElementById('calBulkOp')?.addEventListener('change', updateBulkBar);
+document.getElementById('calBulkApply')?.addEventListener('click', applyBulk);
+// Changing month, day view or tab clears the selection, so the bar never acts on tasks the user can't see.
+const clearSelectionOnNavigate = () => setTimeout(() => { if (selectMode && selectedIds.size) { selectedIds.clear(); refreshCalendar(); renderUnscheduledBacklog(); } }, 0);
+for (const id of ['prevMonthBtn', 'nextMonthBtn', 'todayJumpBtn', 'calTabCalendar', 'calTabUnassigned']) document.getElementById(id)?.addEventListener('click', clearSelectionOnNavigate);
 // Phase 7.11/7.13: a task created, edited or deleted while the calendar is showing refreshes the grid and agenda.
 // Refreshes are batched into one frame-late run so they read the tasks after the other view has saved them.
 let calRefreshTimer = null;

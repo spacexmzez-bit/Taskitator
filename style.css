@@ -6505,6 +6505,15 @@ html[data-motion] .race-badge{transition:none}
 .cal-title-actions { display: inline-flex; gap: 6px; flex-shrink: 0; }
 .cal-title-actions .icon-btn { font-size: 0.8rem; padding: 4px 10px; }
 @media (max-width: 600px) { .cal-refresh-label { display: none; } }
+/* Phase 7.14: calendar multiselect */
+.cal-title-actions .icon-btn[aria-pressed="true"] { outline: 2px solid var(--accent-color, #6366f1); outline-offset: -2px; }
+.cal-bulk-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px; margin: 8px 0; border: 1px solid var(--border-color); border-radius: 8px; background: var(--card-bg); }
+.cal-bulk-bar[hidden] { display: none; }
+.cal-bulk-bar select, .cal-bulk-bar input { padding: 4px 6px; border-radius: 6px; border: 1px solid var(--border-color); background: var(--card-bg); color: var(--text-color); }
+.cal-bulk-bar select[hidden], .cal-bulk-bar input[hidden] { display: none; }
+.cal-select-check { width: 16px; height: 16px; margin-inline-end: 6px; flex-shrink: 0; cursor: pointer; }
+.cal-select-check:disabled { cursor: default; opacity: 0.4; }
+.task-row.cal-selected { outline: 2px solid var(--accent-color, #6366f1); outline-offset: -2px; }
 .cal-add-btn { margin-inline-start: auto; }
 @media (max-width: 600px) { .cal-add-btn { padding: 4px 8px; } }
 

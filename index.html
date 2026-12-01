@@ -517,7 +517,7 @@ html[lang="ar"] #shellView-help .help-lang-note{margin:12px auto 0!important}
         </div>
     </header>
     <!-- Title of the Calendar/Projects/Stats/Trash/Guide views (shell-router.js) -->
-    <div class="page-title-section shell-title-row" id="shellTitleRow" hidden><h1 class="shell-page-title" id="componentPageTitle"></h1><span class="cal-title-actions" id="calTitleActions" hidden><button class="icon-btn" id="calRefreshBtn" type="button" title="Refresh calendar" aria-label="Refresh calendar"><span aria-hidden="true">↻</span><span class="cal-refresh-label"> Refresh</span></button><button class="icon-btn" id="todayJumpBtn" type="button">Today</button></span></div>
+    <div class="page-title-section shell-title-row" id="shellTitleRow" hidden><h1 class="shell-page-title" id="componentPageTitle"></h1><span class="cal-title-actions" id="calTitleActions" hidden><button class="icon-btn" id="calRefreshBtn" type="button" title="Refresh calendar" aria-label="Refresh calendar"><span aria-hidden="true">↻</span><span class="cal-refresh-label"> Refresh</span></button><button class="icon-btn" id="todayJumpBtn" type="button">Today</button><button class="icon-btn" id="calSelectBtn" type="button" aria-pressed="false">Select</button></span></div>
 
     <div class="shell-view" id="shellView-tasks" data-shell-view="tasks">
     <div class="page-title-section">
@@ -617,6 +617,28 @@ html[lang="ar"] #shellView-help .help-lang-note{margin:12px auto 0!important}
         <button type="button" class="tk-tab" role="tab" id="calTabCalendar" aria-selected="true" aria-controls="calPaneCalendar">Calendar</button>
         <button type="button" class="tk-tab" role="tab" id="calTabUnassigned" aria-selected="false" aria-controls="calPaneUnassigned">Unassigned <span class="agenda-count-badge" id="unscheduledCountBadge">0</span></button>
     </div>
+    <!-- Phase 7.14: calendar multiselect bar. Visible only in select mode (Select button in the title row). -->
+    <div class="cal-bulk-bar" id="calBulkBar" role="region" aria-label="Bulk actions" hidden>
+        <span id="calBulkCount" aria-live="polite">0 selected</span>
+        <button type="button" class="icon-btn" id="calBulkSelectAll">Select all</button>
+        <select id="calBulkOp" aria-label="Bulk action">
+            <option value="delete">Delete</option>
+            <option value="tags">Set tags</option>
+            <option value="priority">Set priority</option>
+            <option value="due">Set due date (reschedule)</option>
+            <option value="early">Set early date</option>
+            <option value="bonus_on">Make bonus</option>
+            <option value="bonus_off">Make required</option>
+            <option value="count_on">Count toward phone lock</option>
+            <option value="count_off">Stop counting</option>
+        </select>
+        <input type="text" id="calBulkTags" placeholder="tag1, tag2" aria-label="Tags" hidden>
+        <select id="calBulkPriority" aria-label="Priority" hidden></select>
+        <input type="date" id="calBulkDate" aria-label="Date" hidden>
+        <button type="button" class="icon-btn" id="calBulkApply">Apply</button>
+        <button type="button" class="icon-btn" id="calBulkCancel">Cancel</button>
+    </div>
+
     <div class="cal-pane" id="calPaneCalendar" role="tabpanel">
 
     <!-- Month Navigation & Calendar Grid -->
@@ -3278,6 +3300,7 @@ html[lang="ar"] #shellView-help .help-lang-note{margin:12px auto 0!important}
     <script type="text/taskitator-script" src="copilot-knowledge.js?v=ck-6"></script>
     <script type="text/taskitator-script" src="app.js?v=phase-4-2-3"></script>
     <script type="text/taskitator-script" src="views/projects.js"></script>
+    <script type="text/taskitator-script" src="bulk-actions.js"></script>
     <script type="text/taskitator-script" src="views/calendar.js"></script>
     <script type="text/taskitator-script" src="views/stats.js"></script>
     <script type="text/taskitator-script" src="views/trash.js"></script>
