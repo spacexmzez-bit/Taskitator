@@ -509,7 +509,6 @@ html[lang="ar"] #shellView-help .help-lang-note{margin:12px auto 0!important}
         </div>
 
         <div class="nav-right">
-            <button class="icon-btn" id="todayJumpBtn" type="button" style="display:none; font-size:0.8rem; padding:4px 10px;">Today</button>
             <!-- Responsive Copilot Trigger: Icon-only on mobile, full label on desktop -->
             <button class="icon-btn nav-link-btn" id="openCopilotNavBtn" title="Open Ari Assistant" aria-label="Open Ari Assistant">
                 <span><svg class="tk-ic tk-ic-wide" aria-hidden="true" focusable="false"><use href="#ic-copilot"></use></svg></span>
@@ -518,7 +517,7 @@ html[lang="ar"] #shellView-help .help-lang-note{margin:12px auto 0!important}
         </div>
     </header>
     <!-- Title of the Calendar/Projects/Stats/Trash/Guide views (shell-router.js) -->
-    <div class="page-title-section shell-title-row" id="shellTitleRow" hidden><h1 class="shell-page-title" id="componentPageTitle"></h1></div>
+    <div class="page-title-section shell-title-row" id="shellTitleRow" hidden><h1 class="shell-page-title" id="componentPageTitle"></h1><span class="cal-title-actions" id="calTitleActions" hidden><button class="icon-btn" id="calRefreshBtn" type="button" title="Refresh calendar" aria-label="Refresh calendar"><span aria-hidden="true">↻</span><span class="cal-refresh-label"> Refresh</span></button><button class="icon-btn" id="todayJumpBtn" type="button">Today</button></span></div>
 
     <div class="shell-view" id="shellView-tasks" data-shell-view="tasks">
     <div class="page-title-section">

@@ -414,7 +414,7 @@ test('race bar wiring: Today only, Animations switch (off in Reduced/Static), mi
     assert.match(read('theme-boot.js'), /const DECORATIVE = \['particles', 'clouds', 'bird', 'parallax', 'bubbles', 'wipe', 'race'\];/);
     const sw = read('sw.js');
     assert.match(sw, /'\.\/race-ui\.js', '\.\/collab-archive\.js'/);
-    assert.match(sw, /CACHE_NAME = 'taskitator-phase4-v88'/);
+    assert.match(sw, /CACHE_NAME = 'taskitator-phase4-v89'/);
 });
 
 test('Arabic: the most specific pattern wins; new strings translate', () => {

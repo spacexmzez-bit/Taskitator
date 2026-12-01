@@ -139,17 +139,9 @@ function renderCalendar() {
         }
         cell.appendChild(dotsRow);
 
-        // Phase 7.11: a "+" on each day (shown on hover, and always on the selected day) and double-click both create a task for that day.
-        const addBtn = document.createElement('button');
-        addBtn.type = 'button';
-        addBtn.className = 'cal-cell-add';
-        addBtn.textContent = '+';
-        addBtn.setAttribute('aria-label', 'New task on ' + dateStr);
-        addBtn.addEventListener('click', (e) => { e.stopPropagation(); selectedDateStr = dateStr; createFromCalendar(dateStr); });
-        cell.appendChild(addBtn);
-        cell.addEventListener('dblclick', () => { selectedDateStr = dateStr; createFromCalendar(dateStr); });
-
+        // Phase 7.13.1: the first press on a date only selects it; any further press on the selected date opens creation.
         cell.addEventListener('click', () => {
+            if (selectedDateStr === dateStr) { createFromCalendar(dateStr); return; }
             selectedDateStr = dateStr;
             renderCalendar();
             renderAgenda();
@@ -252,7 +244,7 @@ function buildCard(task, depth, cx, isTop) {
     const row = document.createElement('div');
     row.className = 'task-row cal-row-openable';
     row.style.marginInlineStart = `${Math.min(depth, 8) * 20}px`;
-    if (!isFlag) row.classList.add('muted-breadcrumb', 'cal-dimmed');
+    if (!isFlag) row.classList.add('cal-dimmed'); // dimmed rows are fully normal: no pointer-events block
 
     const main = document.createElement('div');
     main.className = 'task-main';
@@ -436,6 +428,7 @@ function refreshCalendar() {
     renderCalendar();
     renderAgenda();
 }
+document.getElementById('calRefreshBtn')?.addEventListener('click', refreshCalendar);
 document.getElementById('calAddTaskBtn')?.addEventListener('click', () => createFromCalendar(selectedDateStr));
 // Phase 7.11/7.13: a task created, edited or deleted while the calendar is showing refreshes the grid and agenda.
 // Refreshes are batched into one frame-late run so they read the tasks after the other view has saved them.

@@ -362,7 +362,7 @@ test('page bootstrap activates the security cache before initializing an authent
     const serviceWorker={controller:{postMessage(message,ports){ports[0].postMessage({version:'old-cache'});ports[0].close();}},
         addEventListener(name,fn){listeners.set(name,fn)},removeEventListener(name){listeners.delete(name)},
         async register(){calls.push('register');return {async update(){
-            serviceWorker.controller={postMessage(message,ports){ports[0].postMessage({version:'taskitator-phase4-v88'});ports[0].close();}};
+            serviceWorker.controller={postMessage(message,ports){ports[0].postMessage({version:'taskitator-phase4-v89'});ports[0].close();}};
             await listeners.get('controllerchange')();
         }}}};
     const auth={signedIn:true,account:{user:'rd'},async init(){calls.push('authenticate')}};
@@ -861,18 +861,18 @@ test('Shell router: one index.html, hash views, legacy ?view= and per-view refre
  const make=(id,v)=>({id,hidden:false,getAttribute:k=>k==='data-shell-view'?v:null,querySelectorAll:()=>[]});
  const els=['tasks','projects','calendar','stats','trash','blocker-guide','study-plans','test-lab','sleep','friends','collab','help'].map(v=>make('v-'+v,v));
  const links=[{id:'navLinkToday'},{id:'navLinkGeneral'},{shell:'calendar'},{shell:'sleep'}].map(l=>({...l,classList:{on:false,toggle(_,v){this.on=v;}},getAttribute:k=>k==='data-shell-link'?l.shell||null:null}));
- const calls=[],listeners={},title={textContent:'',hidden:true},jump={style:{}},back={href:'',setAttribute(k,v){this.href=v;}};let replaced=null;
+ const calls=[],listeners={},title={textContent:'',hidden:true},jump={hidden:true},back={href:'',setAttribute(k,v){this.href=v;}};let replaced=null;
  const anchors = new Map(['help-p-study', 'help-calendar', 'bridge-manual'].map(id => [id, { scrollIntoView() { calls.push(id); } }]));
  const location={pathname:'/index.html',search:'?view=stats&x=1',hash:''};
  const window={scrollY:0,scrollTo(){},addEventListener:(t,f)=>{listeners[t]=f;},dispatchEvent:e=>calls.push(e.type),renderStats:()=>calls.push('stats'),renderCalendarView:()=>calls.push('calendar'),
   TaskitatorSleepView:{show:()=>calls.push('sleep')},TaskitatorStudyPlansView:{show:()=>calls.push('study'),hide:()=>calls.push('study-hide')}};
  const document={documentElement:{setAttribute(k,v){this[k]=v;}},title:'',querySelectorAll:s=>s==='.shell-view[data-shell-view]'?els:s==='#drawerNavLinks a'?links:[],querySelector:s=>els.find(e=>s.includes('"'+e.getAttribute('data-shell-view')+'"'))||null,
-  getElementById:id=>id==='componentPageTitle'?title:id==='todayJumpBtn'?jump:id==='helpReturn'?back:anchors.get(id)};
+  getElementById:id=>id==='componentPageTitle'?title:id==='calTitleActions'?jump:id==='helpReturn'?back:anchors.get(id)};
  vm.runInNewContext(code,{window,document,location,history:{state:null,replaceState:(s,t,u)=>{replaced=u;const i=u.indexOf('#');location.search=u.slice(u.indexOf('?')>=0?u.indexOf('?'):i,i)||'';location.hash=u.slice(i);}},URLSearchParams,CustomEvent:class{constructor(t){this.type=t;}},requestAnimationFrame:f=>f(),console});
  assert.equal(replaced,'/index.html?x=1#stats','?view= becomes a hash and other parameters stay');
  const visible=()=>els.filter(e=>!e.hidden).map(e=>e.getAttribute('data-shell-view'));
  assert.deepEqual(visible(),['stats']);assert.equal(document.documentElement['data-shell'],'stats');assert.equal(title.hidden,false);assert.ok(calls.includes('stats'));
- location.hash='#calendar';listeners.hashchange();assert.deepEqual(visible(),['calendar']);assert.equal(jump.style.display,'inline-flex');assert.equal(links[2].classList.on,true);
+ location.hash='#calendar';listeners.hashchange();assert.deepEqual(visible(),['calendar']);assert.equal(jump.hidden,false);assert.equal(links[2].classList.on,true);
  location.hash='#sleep';listeners.hashchange();assert.deepEqual(visible(),['sleep']);assert.ok(calls.includes('sleep'));assert.equal(title.hidden,true);
  location.hash='#help';listeners.hashchange();assert.equal(back.href,'#sleep');
  location.hash='#help-p-study';listeners.hashchange();assert.deepEqual(visible(),['help']);assert.equal(back.href,'#sleep','Back in Help returns to the previous view');

@@ -6,12 +6,10 @@ import test from 'node:test';
 const read = f => fs.readFileSync(new URL('./' + f, import.meta.url), 'utf8');
 const cal = read('views/calendar.js'), html = read('index.html');
 
-test('calendar: day plus, double-click and New task button open the create form with that date', () => {
+test('calendar: a second press on the selected day and the New task button open the create form with that date', () => {
     assert.match(cal, /function createFromCalendar\(dateStr\)/);
     assert.match(cal, /TaskitatorApp\.openTaskCreationModal\(null, 'Create New Task'\)/);
     assert.match(cal, /due\.value = dateStr/);
-    assert.match(cal, /cell\.addEventListener\('dblclick'/);
-    assert.match(cal, /addBtn\.className = 'cal-cell-add'/);
     assert.match(cal, /getElementById\('calAddTaskBtn'\)\?\.addEventListener\('click', \(\) => createFromCalendar\(selectedDateStr\)\)/);
     assert.match(html, /id="calAddTaskBtn"/);
 });

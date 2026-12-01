@@ -2,7 +2,7 @@
 
 Taskitator is a browser task manager with nested tasks, projects, scheduled and flexible breaks, offline personal editing, proof-based completion, a focus timer, an AI Copilot, cloud synchronization, phone-blocking integration, and collaborative workspaces called **Universes**. The frontend is static HTML/CSS/JavaScript. Its authenticated backend runs in a Cloudflare Worker and a Durable Object; Universe records use D1, and Universe attachments use R2.
 
-This guide describes the source as of **Phase 7.13 (1 December 2026)**: 251 files, including 28 PNG assets. **Part 1** is the user guide: every feature of Taskitator on the web, where it is, how to use it step by step, and the rules and limits behind it. **Part 2** is the code and architecture guide. The source describes the app's behavior; live configuration, credentials and provider availability depend on the deployment. Older Part 2 sections describe the code as it was first inspected (commit `99b4282`, 5 November 2026) plus the phase notes that followed; where a statement and the current code differ, the code wins.
+This guide describes the source as of **Phase 7.13.1 (1 December 2026)**: 252 files, including 28 PNG assets. **Part 1** is the user guide: every feature of Taskitator on the web, where it is, how to use it step by step, and the rules and limits behind it. **Part 2** is the code and architecture guide. The source describes the app's behavior; live configuration, credentials and provider availability depend on the deployment. Older Part 2 sections describe the code as it was first inspected (commit `99b4282`, 5 November 2026) plus the phase notes that followed; where a statement and the current code differ, the code wins.
 
 ## Contents
 
@@ -1837,6 +1837,7 @@ Paths are relative to the repository root. This is the complete file list as of 
 | [`phase711.test.js`](phase711.test.js) | Phase 7.11: create tasks from the calendar (day +, double-click, New task); Study recurrence renamed Study plans. |
 | [`phase712.test.js`](phase712.test.js) | Phase 7.12: Calendar / Unassigned tabs; the day agenda and Unassigned share one tree engine (dimmed context cards, standalone cards link to their parent, hidden subtasks behind an arrow). |
 | [`phase713.test.js`](phase713.test.js) | Phase 7.13: Pomodoro total sessions and long break every N sessions (limits, break rules, no final break); Calendar free expand/collapse and refresh after create. |
+| [`phase7131.test.js`](phase7131.test.js) | Phase 7.13.1: Today and Refresh in the Calendar title row; first press on a date selects, a further press creates; no per-day plus; dimmed rows fully usable. |
 | [`phase74.test.js`](phase74.test.js) | Phase 7.4: priority, project and tag shortcut matching, mention list rows and wiring, tour card scroll and pinned buttons. |
 | [`friends-backend.js`](friends-backend.js) | Phase 7.0 friends service on the Worker (requests, block, privacy, cheers, overview with points); Phase 7.5 challenges; Phase 7.6 group challenges, anti-cheat log (`chRecord`) and `GET /friends/challenges/live`. |
 | [`friends-ui.js`](friends-ui.js) | Phase 7.0 Friends view: add by username, requests, leaderboard, cheers, privacy; Phase 7.5 challenges and the Collabs list. |

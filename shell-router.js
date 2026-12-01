@@ -139,8 +139,8 @@
         if (title) { title.textContent = info.title; title.hidden = !info.title; }
         const row = document.getElementById('shellTitleRow');
         if (row) row.hidden = !info.title;
-        const jump = document.getElementById('todayJumpBtn');
-        if (jump) jump.style.display = view === 'calendar' ? 'inline-flex' : 'none';
+        const calActions = document.getElementById('calTitleActions');
+        if (calActions) calActions.hidden = view !== 'calendar';
         document.title = info.doc;
         activeLinks(view);
         const changed = leaving !== view || (view === 'collab' && key !== currentKey); // another collab = a fresh view
