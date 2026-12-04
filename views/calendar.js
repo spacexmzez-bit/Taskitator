@@ -34,6 +34,9 @@ function loadData() {
 }
 
 function saveDataAndSync() {
+    // Phase 7.15: same early-date umbrella rule as the main save (bulk "early" can create shared dates).
+    const Rec = window.TaskitatorRecurrence, st = (() => { try { return JSON.parse(localStorage.getItem('taskitator_settings') || '{}'); } catch (e) { return {}; } })();
+    if (window.TaskitatorEarly && Rec) window.TaskitatorEarly.rollup(tasks, Rec.today(Date.now(), Number(st.day_start_hour) || 0));
     localStorage.setItem(TASKS_KEY, JSON.stringify(tasks));
     if (window.SyncEngine && typeof SyncEngine.markLocalModified === 'function') {
         SyncEngine.markLocalModified();
@@ -264,8 +267,8 @@ function buildCard(task, depth, cx, isTop) {
     checkBtn.setAttribute('aria-label', 'Complete it from Today or General');
     // Phase 4.0: tasks are never completed from the calendar; the circle only explains where to go.
     checkBtn.addEventListener('click', (e) => { e.stopPropagation(); showCalendarCompleteNote(); });
-    // Phase 7.14: in select mode a row toggles its selection; dimmed context rows can't be selected.
-    row.addEventListener('click', () => { if (!selectMode) openFromCalendar(task.id); else if (isFlag) toggleSelected(task.id); });
+    // Phase 7.14: in select mode a row toggles its selection. Phase 7.15: dimmed context rows can be selected too.
+    row.addEventListener('click', () => { if (!selectMode) openFromCalendar(task.id); else toggleSelected(task.id); });
     window.TaskitatorIcons?.decorateTask?.({ li, row, checkBtn, task, depth });
     if (selectMode) {
         checkBtn.hidden = true;
@@ -273,7 +276,6 @@ function buildCard(task, depth, cx, isTop) {
         pick.type = 'checkbox';
         pick.className = 'cal-select-check';
         pick.checked = selectedIds.has(String(task.id));
-        pick.disabled = !isFlag;
         pick.setAttribute('aria-label', 'Select ' + task.title);
         pick.addEventListener('click', e => e.stopPropagation());
         pick.addEventListener('change', () => toggleSelected(task.id));
@@ -591,6 +593,8 @@ document.getElementById('calBulkApply')?.addEventListener('click', applyBulk);
 // Changing month, day view or tab clears the selection, so the bar never acts on tasks the user can't see.
 const clearSelectionOnNavigate = () => setTimeout(() => { if (selectMode && selectedIds.size) { selectedIds.clear(); refreshCalendar(); renderUnscheduledBacklog(); } }, 0);
 for (const id of ['prevMonthBtn', 'nextMonthBtn', 'todayJumpBtn', 'calTabCalendar', 'calTabUnassigned']) document.getElementById(id)?.addEventListener('click', clearSelectionOnNavigate);
+// Phase 7.15: multiselect holds the auto-sync countdown, so leaving the calendar closes it (and the countdown restarts).
+window.addEventListener('taskitator-view-changed', () => { if (selectMode && window.TaskitatorShell?.current() !== 'calendar') setSelectMode(false); });
 // Phase 7.11/7.13: a task created, edited or deleted while the calendar is showing refreshes the grid and agenda.
 // Refreshes are batched into one frame-late run so they read the tasks after the other view has saved them.
 let calRefreshTimer = null;
