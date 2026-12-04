@@ -674,23 +674,21 @@ window.TaskitatorAgent = (() => {
 
         const formattedInput = notesPayload.map((n, i) => {
             return `Item #${i + 1} [ID: ${n.id}]:
-Manual Title: ${n.title ? n.title.trim() : 'NONE'}
 Raw Content: ${n.text}`;
         }).join('\n\n---\n\n');
 
         const prompt = `You are the Taskitator Note Extraction and Proofreading Engine.
 Review the following distraction scratchpad items.
 For each item:
-1. "title": If "Manual Title" is provided and not "NONE", use it directly. If "NONE", generate a concise, descriptive title (3-6 words).
-2. "clean_text": Fix spelling mistakes, punctuation, and grammar. Keep the original voice and exact technical content without summarizing away details.
-3. Preserve the exact note "id".
+1. "clean_text": Fix spelling mistakes, punctuation, and grammar. Keep the original voice and exact technical content without summarizing away details.
+2. Preserve the exact note "id".
+Do not write titles; titles are set by the app.
 
 Output strictly valid JSON with this schema:
 {
   "notes": [
     {
       "id": "original_id",
-      "title": "Title here",
       "clean_text": "Corrected and formatted body text"
     }
   ]
@@ -717,7 +715,13 @@ ${formattedInput}`;
             if (!rawJson) throw new Error('Model produced an empty response.');
 
             const parsed = JSON.parse(rawJson);
-            const processedNotes = parsed.notes || [];
+            // Phase 7.15: titles never come from the model. Manual title, else the first 4 words of the note.
+            const byId = new Map(notesPayload.map(n => [n.id, n]));
+            const processedNotes = (parsed.notes || []).filter(n => byId.has(n.id)).map(n => ({
+                id: n.id,
+                title: TaskitatorDumpNotes.titleFor(byId.get(n.id)),
+                clean_text: typeof n.clean_text === 'string' && n.clean_text.trim() ? n.clean_text : byId.get(n.id).text
+            }));
 
             // Generate downloadable file
             const dateStr = new Date().toISOString().split('T')[0];
@@ -979,8 +983,22 @@ window.TaskitatorApp = (() => {
     let batchSelectedPriority = null;
 
     // Active Filter State (Tags, Priorities, Projects)
-    const activeFilters = { tags: new Set(), priorities: new Set(), projects: new Set(), date: { mode: '', from: '', to: '' }, logic: 'and' };
-    const draftFilters = { tags: new Set(), priorities: new Set(), projects: new Set(), date: { mode: '', from: '', to: '' }, logic: 'and' };
+    // Phase 7.15: todayOnly / todayUnassigned are a Today-page view option (not part of the AND/OR match): with todayOnly on,
+    // subtasks under a task on today's list show only when they are on today too. Unassigned subtasks (no own date) stay unless
+    // todayUnassigned is turned off.
+    const activeFilters = { tags: new Set(), priorities: new Set(), projects: new Set(), date: { mode: '', from: '', to: '' }, logic: 'and', todayOnly: false, todayUnassigned: true };
+    const draftFilters = { tags: new Set(), priorities: new Set(), projects: new Set(), date: { mode: '', from: '', to: '' }, logic: 'and', todayOnly: false, todayUnassigned: true };
+    const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
+    // Phase 7.15: where a subtask stands against today. 'today' (due today, overdue, or shown early today), 'unassigned'
+    // (no own date) or 'later' (its own date is after today).
+    function todayStanding(t, todayStr) {
+        const d = String(t?.due_date || '').trim().toLowerCase();
+        if (!d) return 'unassigned';
+        if (d === 'today') return 'today';
+        if (!ISO_DAY.test(d)) return 'unassigned';
+        return d <= todayStr ? 'today' : 'later';
+    }
+    window.TaskitatorTodayStanding = todayStanding;
 
     // Phase 4.2: one matcher for the main list and the parent picker. `logic` is 'and' (every chosen filter must match,
     // the original behaviour) or 'or' (any one chosen filter is enough). Filters left empty are ignored in both modes.
@@ -1222,9 +1240,8 @@ window.TaskitatorApp = (() => {
 
         function garbageCollect() {
             const now = Date.now();
-            const TTL_MS = 48 * 60 * 60 * 1000;
             const notes = getNotes();
-            const valid = notes.filter(n => (now - n.created_at) < TTL_MS);
+            const valid = notes.filter(n => TaskitatorDumpNotes.alive(n, now));
             if (valid.length !== notes.length) {
                 saveNotes(valid);
             } else {
@@ -1246,16 +1263,27 @@ window.TaskitatorApp = (() => {
             if (countDisplay) countDisplay.textContent = count;
         }
 
-        function formatRemainingTTL(createdTimestamp) {
-            const now = Date.now();
-            const TTL_MS = 48 * 60 * 60 * 1000;
-            const diff = TTL_MS - (now - createdTimestamp);
-            if (diff <= 0) return 'Expired';
-            
-            const hours = Math.floor(diff / (1000 * 60 * 60));
-            if (hours > 0) return `${hours}h remaining`;
-            const mins = Math.floor(diff / (1000 * 60));
-            return `${mins}m remaining`;
+        function formatRemainingTTL(note) {
+            return TaskitatorDumpNotes.formatRemaining(note);
+        }
+
+        // Phase 7.15: once 12 hours or less remain, a note can be kept for another 48 hours, as often as needed.
+        function extendButton(note) {
+            if (!TaskitatorDumpNotes.canExtend(note)) return null;
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'icon-btn icon-btn-sm dump-note-extend';
+            btn.textContent = 'Extend 48h';
+            btn.setAttribute('aria-label', 'Keep this note for 48 more hours');
+            btn.addEventListener('click', () => {
+                const current = getNotes();
+                const i = current.findIndex(x => x.id === note.id);
+                if (i < 0) return;
+                current[i] = TaskitatorDumpNotes.extend(current[i]);
+                saveNotes(current);
+                openEscrowModal();
+            });
+            return btn;
         }
 
         function openModal(fromTimer = false) {
@@ -1374,9 +1402,11 @@ window.TaskitatorApp = (() => {
                     body.textContent = preview(n);
                     const ttl = document.createElement('span');
                     ttl.className = 'dump-note-ttl';
-                    ttl.textContent = formatRemainingTTL(n.created_at);
+                    ttl.textContent = formatRemainingTTL(n);
                     header.appendChild(body);
                     header.appendChild(ttl);
+                    const ext = extendButton(n);
+                    if (ext) header.appendChild(ext);
                     card.appendChild(header);
                     listEl.appendChild(card);
                 });
@@ -1394,15 +1424,17 @@ window.TaskitatorApp = (() => {
                     
                     card.innerHTML = `
                         <div class="dump-note-header">
-                            <input type="text" class="dump-note-title-input" placeholder="Optional Title..." value="${TaskitatorSafety.escapeHtml(n.title || '')}" data-idx="${idx}">
+                            <input type="text" class="dump-note-title-input" placeholder="Title (default: first 4 words)" value="${TaskitatorSafety.escapeHtml(n.title || '')}" data-idx="${idx}">
                             <div class="dump-note-actions">
-                                <span class="dump-note-ttl"> ${formatRemainingTTL(n.created_at)}</span>
+                                <span class="dump-note-ttl"> ${formatRemainingTTL(n)}</span>
                                 <button type="button" class="icon-btn icon-btn-danger icon-btn-sm del-escrow-note" data-idx="${idx}" aria-label="Delete note">✕</button>
                             </div>
                         </div>
                         <div class="dump-note-body">${TaskitatorSafety.escapeHtml(n.text)}</div>
                     `;
                     
+                    const ext = extendButton(n);
+                    if (ext) card.querySelector('.dump-note-actions').insertBefore(ext, card.querySelector('.del-escrow-note'));
                     const titleInput = card.querySelector('.dump-note-title-input');
                     titleInput.addEventListener('blur', (e) => {
                         const i = parseInt(e.target.getAttribute('data-idx'), 10);
@@ -1668,6 +1700,8 @@ window.TaskitatorApp = (() => {
         const snapshot = { tasks, settings: JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}'),
             recurrence_state: window.TaskitatorEditorDraft?JSON.parse(localStorage.getItem('taskitator_recurrence_state')||'{"series":[],"history":[]}'):TaskitatorRecurrenceUI.state() };
         TaskitatorRecurrence.reconcile(snapshot);
+        // Phase 7.15: 2+ siblings early on the same date put their parent early on the earliest such date.
+        window.TaskitatorEarly?.rollup(snapshot.tasks, getAppTodayStr());
         tasks = snapshot.tasks;
         TaskitatorRecurrenceUI.persist(snapshot);
         localStorage.setItem(COLLAPSED_STATE_KEY, JSON.stringify([...collapsedNodes]));
@@ -1758,6 +1792,12 @@ window.TaskitatorApp = (() => {
             }
             if (mode === 'alpha') return (globalThis.TaskitatorLabels?.compare||((x,y)=>String(x??'').localeCompare(String(y??''),undefined,{sensitivity:'base',numeric:true})))(a.title||'', b.title||'');
             if (mode === 'required' && !!a.is_bonus !== !!b.is_bonus) return a.is_bonus ? 1 : -1;
+            // Phase 7.15: date sort. Earliest due date first; tasks with no due date go last; then the normal priority order.
+            if (mode === 'date') {
+                const xA = typeof a.due_date === 'string' && a.due_date ? a.due_date : '9999-99-99';
+                const xB = typeof b.due_date === 'string' && b.due_date ? b.due_date : '9999-99-99';
+                if (xA !== xB) return xA.localeCompare(xB);
+            }
             const rA = getRank((dynamicPriority.get(a.id) ?? a.priority_id));
             const rB = getRank((dynamicPriority.get(b.id) ?? b.priority_id));
             if (rA !== rB) return rA - rB;
@@ -3026,6 +3066,20 @@ window.TaskitatorApp = (() => {
             tasks.forEach(t => checkDesc(t.id));
         }
 
+        const todayOnlyOn = currentView === 'today' && activeFilters.todayOnly === true;
+        const keepMemo = new Map();
+        function keepOnToday(c, guard = new Set()) {
+            if (c.virtual_group) return true;
+            if (keepMemo.has(c.id)) return keepMemo.get(c.id);
+            if (guard.has(c.id)) return false;
+            guard.add(c.id);
+            const s = todayStanding(c, todayStr);
+            const keep = s === 'today' || (s === 'unassigned' && activeFilters.todayUnassigned !== false)
+                || (allChildrenMap.get(c.id) || []).some(k => keepOnToday(k, guard));
+            keepMemo.set(c.id, keep);
+            return keep;
+        }
+
         const viewCandidates = currentView === 'general'
             ? (allChildrenMap.get('root') || [])
             : displayTasks.filter(t => t.status !== 'trash');
@@ -3183,6 +3237,8 @@ window.TaskitatorApp = (() => {
                         return m || d;
                     });
                 }
+                // Phase 7.15: Today only. Keep a subtask on today (or unassigned, if allowed), or one that leads to such a subtask.
+                if (todayOnlyOn) visibleChildren = visibleChildren.filter(c => keepOnToday(c));
                 visibleChildren = sortTasks(visibleChildren);
 
                 const hasVisibleChildren = visibleChildren.length > 0;
@@ -3378,6 +3434,18 @@ window.TaskitatorApp = (() => {
                     dueBadge.className = 'due-badge';
                     dueBadge.textContent = task.due_date;
                     main.appendChild(dueBadge);
+                }
+                // Phase 7.15: on Today, a subtask under a task on today's list shows its own date when it is not today,
+                // or an "Unassigned" tag when it has no date of its own.
+                if (currentView === 'today' && depth > 0 && !task.early_due) {
+                    const standing = todayStanding(task, todayStr);
+                    if (standing !== 'today') {
+                        const ctx = document.createElement('span');
+                        ctx.className = 'due-badge today-context-badge ' + (standing === 'later' ? 'is-later' : 'is-unassigned');
+                        tkLabel(ctx, standing === 'later' ? 'calendar' : 'inbox', standing === 'later' ? String(task.due_date).trim() : 'Unassigned');
+                        ctx.title = standing === 'later' ? 'Due on ' + String(task.due_date).trim() + ', not today' : 'No date of its own';
+                        main.appendChild(ctx);
+                    }
                 }
 
                 if (Array.isArray(task.tags) && task.tags.length > 0) {
@@ -4383,6 +4451,13 @@ window.TaskitatorApp = (() => {
             dateModeEl.value = draftFilters.date.mode; dateFromEl.value = draftFilters.date.from; dateToEl.value = draftFilters.date.to;
             dateRangeEl.hidden = draftFilters.date.mode !== 'range';
         }
+        const todayOnlyEl = document.getElementById('filterTodayOnly'), todayUnassignedEl = document.getElementById('filterTodayUnassigned');
+        function syncTodayOnlyInputs() {
+            if (todayOnlyEl) todayOnlyEl.checked = draftFilters.todayOnly === true;
+            if (todayUnassignedEl) { todayUnassignedEl.checked = draftFilters.todayUnassigned !== false; todayUnassignedEl.disabled = draftFilters.todayOnly !== true; }
+        }
+        todayOnlyEl?.addEventListener('change', () => { draftFilters.todayOnly = todayOnlyEl.checked; syncTodayOnlyInputs(); });
+        todayUnassignedEl?.addEventListener('change', () => { draftFilters.todayUnassigned = todayUnassignedEl.checked; });
         const logicEl = document.getElementById('filterLogic');
         const syncLogicInput = () => { if (logicEl) logicEl.value = draftFilters.logic === 'or' ? 'or' : 'and'; };
         logicEl?.addEventListener('change', () => { draftFilters.logic = logicEl.value === 'or' ? 'or' : 'and'; });
@@ -4396,8 +4471,13 @@ window.TaskitatorApp = (() => {
                 draftFilters.projects = new Set(activeFilters.projects);
                 draftFilters.date = { ...activeFilters.date };
                 draftFilters.logic = activeFilters.logic;
+                draftFilters.todayOnly = activeFilters.todayOnly === true;
+                draftFilters.todayUnassigned = activeFilters.todayUnassigned !== false;
                 const dateSec = document.getElementById('filterDateSection');
                 if (dateSec) dateSec.hidden = currentView === 'today';
+                const todaySec = document.getElementById('filterTodaySection');
+                if (todaySec) todaySec.hidden = currentView !== 'today';
+                syncTodayOnlyInputs();
                 syncDateFilterInputs();
                 renderFilterClouds();
                 filterModal.classList.add('open');
@@ -4415,6 +4495,9 @@ window.TaskitatorApp = (() => {
                 draftFilters.projects.clear();
                 draftFilters.date = { mode: '', from: '', to: '' };
                 draftFilters.logic = 'and';
+                draftFilters.todayOnly = false;
+                draftFilters.todayUnassigned = true;
+                syncTodayOnlyInputs();
                 syncDateFilterInputs();
                 renderFilterClouds();
             });
@@ -4426,8 +4509,10 @@ window.TaskitatorApp = (() => {
                 activeFilters.projects = new Set(draftFilters.projects);
                 activeFilters.date = { ...draftFilters.date };
                 activeFilters.logic = draftFilters.logic === 'or' ? 'or' : 'and';
+                activeFilters.todayOnly = draftFilters.todayOnly === true;
+                activeFilters.todayUnassigned = draftFilters.todayUnassigned !== false;
 
-                const hasFilters = filtersActive(viewFilters(activeFilters));
+                const hasFilters = filtersActive(viewFilters(activeFilters)) || (currentView === 'today' && activeFilters.todayOnly);
                 const dot = document.getElementById('filterActiveDot');
                 if (dot) dot.style.display = hasFilters ? 'block' : 'none';
 

@@ -1,6 +1,6 @@
 // File: sw.js
 // Taskitator Service Worker
-const CACHE_NAME = 'taskitator-phase4-v90';
+const CACHE_NAME = 'taskitator-phase4-v91';
 
 self.addEventListener('message', event => {
     if (event.data?.type === 'TASKITATOR_SECURITY_VERSION') {
@@ -68,6 +68,7 @@ const STATIC_ASSETS = [
     './pro.js',
     './components.js',
     './root-completion.js',
+    './dump-notes.js',
     './app.js',
     './copilot-knowledge.js',
     './manifest.json',

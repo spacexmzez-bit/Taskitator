@@ -24,7 +24,7 @@
                 } else if (!t.parent_id) roots.push(t);
             }
             const filters = newFilters();
-            let sortMode = ['priority', 'alpha', 'required'].includes(opts.sortMode) ? opts.sortMode : 'priority';
+            let sortMode = ['priority', 'alpha', 'required', 'date'].includes(opts.sortMode) ? opts.sortMode : 'priority';
             const expanded = new Set();
             for (let n = all.get(opts.currentParentId), i = 0; n && i < 100; n = n.parent_id ? all.get(n.parent_id) : null, i++) expanded.add(n.id);
             const prios = new Map((opts.priorities || []).map(p => [p.id, p]));
@@ -39,7 +39,7 @@
 
             const bar = el('div', undefined, dlg, 'pp-bar');
             const sortSel = el('select', undefined, bar, 'pp-sort'); sortSel.setAttribute('aria-label', tr('Sort'));
-            for (const [v, label] of [['priority', tr('By priority')], ['alpha', tr('A to Z')], ['required', tr('Required first, then priority')]]) { const o = el('option', label, sortSel); o.value = v; }
+            for (const [v, label] of [['priority', tr('By priority')], ['alpha', tr('A to Z')], ['required', tr('Required first, then priority')], ['date', tr('Date, earliest first')]]) { const o = el('option', label, sortSel); o.value = v; }
             sortSel.value = sortMode;
             sortSel.addEventListener('change', () => { sortMode = sortSel.value; draw(); });
 

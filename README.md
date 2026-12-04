@@ -2,7 +2,7 @@
 
 Taskitator is a browser task manager with nested tasks, projects, scheduled and flexible breaks, offline personal editing, proof-based completion, a focus timer, an AI Copilot, cloud synchronization, phone-blocking integration, and collaborative workspaces called **Universes**. The frontend is static HTML/CSS/JavaScript. Its authenticated backend runs in a Cloudflare Worker and a Durable Object; Universe records use D1, and Universe attachments use R2.
 
-This guide describes the source as of **Phase 7.14 (1 December 2026)**: 255 files, including 28 PNG assets. **Part 1** is the user guide: every feature of Taskitator on the web, where it is, how to use it step by step, and the rules and limits behind it. **Part 2** is the code and architecture guide. The source describes the app's behavior; live configuration, credentials and provider availability depend on the deployment. Older Part 2 sections describe the code as it was first inspected (commit `99b4282`, 5 November 2026) plus the phase notes that followed; where a statement and the current code differ, the code wins.
+This guide describes the source as of **Phase 7.15 (4 December 2026)**: 257 files, including 28 PNG assets. **Part 1** is the user guide: every feature of Taskitator on the web, where it is, how to use it step by step, and the rules and limits behind it. **Part 2** is the code and architecture guide. The source describes the app's behavior; live configuration, credentials and provider availability depend on the deployment. Older Part 2 sections describe the code as it was first inspected (commit `99b4282`, 5 November 2026) plus the phase notes that followed; where a statement and the current code differ, the code wins.
 
 ## Contents
 
@@ -1840,6 +1840,8 @@ Paths are relative to the repository root. This is the complete file list as of 
 | [`phase7131.test.js`](phase7131.test.js) | Phase 7.13.1: Today and Refresh in the Calendar title row; first press on a date selects, a further press creates; no per-day plus; dimmed rows fully usable. |
 | [`bulk-actions.js`](bulk-actions.js) | Phase 7.14: calendar bulk actions (delete, tags, priority, due date, early date, bonus, counting). Same guards as the Tasks batch bar; completion and batch review are excluded. |
 | [`bulk-actions.test.js`](bulk-actions.test.js) | Phase 7.14: bulk rules, skips with reasons, and the no-completion rule. |
+| [`dump-notes.js`](dump-notes.js) | Phase 7.15: Distraction Dump note rules: manual title or the first 4 words (no AI titles); 48-hour lifetime with "Extend 48h" once 12 hours or less remain. |
+| [`phase715.test.js`](phase715.test.js) | Phase 7.15: Sleep Lock weekdays, dump titles and extension, date sort, Pull from tomorrow help, calendar collapse and multiselect, early-date umbrella rule, Today context badges and Today only filter. |
 | [`phase714.test.js`](phase714.test.js) | Phase 7.14: calendar multiselect wiring and quick subtask NLP (parse on space, chip removal restores the token). |
 | [`phase74.test.js`](phase74.test.js) | Phase 7.4: priority, project and tag shortcut matching, mention list rows and wiring, tour card scroll and pinned buttons. |
 | [`friends-backend.js`](friends-backend.js) | Phase 7.0 friends service on the Worker (requests, block, privacy, cheers, overview with points); Phase 7.5 challenges; Phase 7.6 group challenges, anti-cheat log (`chRecord`) and `GET /friends/challenges/live`. |

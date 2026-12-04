@@ -37,9 +37,10 @@ test('calendar: bulk apply goes through the shared rules and saves the array it 
     assert.ok(!/loadData\(\)/.test(body));
 });
 
-test('calendar: dimmed context rows can never be selected', () => {
-    assert.match(cal, /else if \(isFlag\) toggleSelected\(task\.id\)/);
-    assert.match(cal, /pick\.disabled = !isFlag;/);
+// Phase 7.15 reversed this: dimmed context rows can be selected (see phase715.test.js).
+test('calendar: dimmed context rows are selectable since 7.15', () => {
+    assert.match(cal, /else toggleSelected\(task\.id\)/);
+    assert.doesNotMatch(cal, /pick\.disabled = !isFlag;/);
 });
 
 test('calendar: navigation clears the selection so the bar never acts on hidden tasks', () => {

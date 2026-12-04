@@ -1695,11 +1695,19 @@ function sleepTimesFor(schedule, day) {
     if (t && t.day === day && SLEEP_TIME(t.bedtime) && SLEEP_TIME(t.wake_time) && t.bedtime !== t.wake_time) return t;
     return schedule;
 }
+export const SLEEP_ALL_DAYS = [0, 1, 2, 3, 4, 5, 6];
+export function validSleepDays(days) {
+    return Array.isArray(days) && days.length >= 1 && days.length <= 7 && days.every(d => Number.isInteger(d) && d >= 0 && d <= 6) && new Set(days).size === days.length;
+}
+export function sleepDays(days) { return validSleepDays(days) ? days : SLEEP_ALL_DAYS; }
 export function sleepWindow(schedule, now = Date.now()) {
     if(!schedule?.enabled||!SLEEP_TIME(schedule.bedtime)||!SLEEP_TIME(schedule.wake_time)||schedule.bedtime===schedule.wake_time)return null;
     const minutes=t=>Number(t.slice(0,2))*60+Number(t.slice(3)),dayMs=86400000,today=Math.floor((now+3*3600000)/dayMs)*dayMs;
     // The current or next night, keyed by the date its bedtime starts. An overnight night still counts until wake-up.
-    for(const day of [today-dayMs,today,today+dayMs]){
+    // Phase 7.15: only nights whose bedtime falls on a chosen weekday lock (0 = Sunday). No list means every night.
+    const days=sleepDays(schedule.days);
+    for(let i=-1;i<=7;i++){
+        const day=today+i*dayMs;if(!days.includes(new Date(day).getUTCDay()))continue;
         const key=new Date(day).toISOString().slice(0,10),t=sleepTimesFor(schedule,key),start=minutes(t.bedtime),end=minutes(t.wake_time);
         const w={day:key,start:day-3*3600000+start*60000,end:day-3*3600000+end*60000+(start>end?dayMs:0)};
         if(w.end>now)return w;
@@ -2372,7 +2380,7 @@ export class TaskitatorSync {
                     if(!account)throw new HTTPError(403,'Connect your Taskitator account first.');
                     if(!['GET','POST'].includes(method))throw new HTTPError(405,'Method not allowed.');
                     const key='sleep-lock:'+identity.userId;
-                    const defaults={enabled:false,bedtime:'23:00',wake_time:'07:00',timezone:'Asia/Riyadh',revision:0,firm:false,today:null};
+                    const defaults={enabled:false,bedtime:'23:00',wake_time:'07:00',timezone:'Asia/Riyadh',revision:0,firm:false,today:null,days:SLEEP_ALL_DAYS};
                     if(method==='GET'){const schedule=await this.storage.get(key)||defaults,w=sleepWindow(schedule),lp=sleepLockingPeriod(schedule);return json({schedule:{...schedule,today:schedule.today&&w&&schedule.today.day===w.day?schedule.today:null},delay:w?await this.storage.get('sleep-delay:'+identity.userId+':'+w.day)||null:null,now:Date.now(),locking:lp?{from:lp.from,until:lp.until,locked:lp.locked}:null});}
                     const b=await readJson(request,2048),valid=t=>typeof t==='string'&&/^([01]\d|2[0-3]):[0-5]\d$/.test(t);
                     if(b.action==='delay'){
@@ -2390,8 +2398,9 @@ export class TaskitatorSync {
                             const delay={day:w.day,minutes:b.minutes,sleep_at:until,wake_at:w.end,expires:w.end+172800000};await tx.put(delayKey,delay);return json({schedule,delay});
                         });
                     }
-                    if(Object.keys(b).some(k=>!['enabled','bedtime','wake_time','revision','firm','today'].includes(k))||typeof b.enabled!=='boolean'||!valid(b.bedtime)||!valid(b.wake_time)||b.bedtime===b.wake_time||!Number.isSafeInteger(b.revision)||b.revision<0)throw new HTTPError(400,'Choose different bedtime and wake-up times, and refresh before saving.');
+                    if(Object.keys(b).some(k=>!['enabled','bedtime','wake_time','revision','firm','today','days'].includes(k))||typeof b.enabled!=='boolean'||!valid(b.bedtime)||!valid(b.wake_time)||b.bedtime===b.wake_time||!Number.isSafeInteger(b.revision)||b.revision<0)throw new HTTPError(400,'Choose different bedtime and wake-up times, and refresh before saving.');
                     if(b.firm!==undefined&&typeof b.firm!=='boolean')throw new HTTPError(400,'Firm mode must be on or off.');
+                    if(b.days!==undefined&&!validSleepDays(b.days))throw new HTTPError(400,'Choose at least one night for Sleep Lock.');
                     if(b.today!==undefined&&b.today!==null&&(typeof b.today!=='object'||Array.isArray(b.today)||Object.keys(b.today).some(k=>!['bedtime','wake_time'].includes(k))||!valid(b.today.bedtime)||!valid(b.today.wake_time)||b.today.bedtime===b.today.wake_time))throw new HTTPError(400,'Choose different bedtime and wake-up times for today.');
                     return await this.storage.transaction(async tx=>{
                         const meta=await tx.get(accountKey(account.user));if(!meta||meta.deleting||meta.owner_id!==identity.userId)throw new HTTPError(403,'Account access denied.');
@@ -2399,9 +2408,9 @@ export class TaskitatorSync {
                         if(old.revision>=Number.MAX_SAFE_INTEGER)throw new HTTPError(409,'Sleep schedule revision limit reached.');
                         const now=Date.now(),oldLock=sleepLockingPeriod(old,now),dayMs=86400000,yesterday=new Date(Math.floor((now+3*3600000)/dayMs)*dayMs-dayMs).toISOString().slice(0,10);
                         // "Today" is the current or next night; it expires by itself once that night is over.
-                        const night=(oldLock?.window||sleepWindow({...old,enabled:true,bedtime:b.bedtime,wake_time:b.wake_time,today:null},now))?.day;
+                        const night=(oldLock?.window||sleepWindow({...old,enabled:true,bedtime:b.bedtime,wake_time:b.wake_time,today:null,days:b.days===undefined?old.days:b.days},now))?.day;
                         let today=b.today===undefined?(old.today&&old.today.day>=yesterday?old.today:null):b.today===null?null:{day:night,bedtime:b.today.bedtime,wake_time:b.today.wake_time};
-                        const schedule={enabled:b.enabled,bedtime:b.bedtime,wake_time:b.wake_time,timezone:'Asia/Riyadh',revision:old.revision+1,firm:b.firm===undefined?old.firm===true:b.firm,today};
+                        const schedule={enabled:b.enabled,bedtime:b.bedtime,wake_time:b.wake_time,timezone:'Asia/Riyadh',revision:old.revision+1,firm:b.firm===undefined?old.firm===true:b.firm,today,days:[...(b.days===undefined?sleepDays(old.days):b.days)].sort((x,y)=>x-y)};
                         // Firm mode restricts only what weakens tonight's lock, and only from 2 hours before bedtime until wake-up.
                         // Earlier bedtime or wake-up is always free; later needs an Emergency Bypass.
                         if(old.firm===true&&old.enabled&&oldLock?.locked){

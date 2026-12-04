@@ -1051,6 +1051,15 @@ body {
     white-space: nowrap;
 }
 
+/* Phase 7.15: Today context for subtasks that are not on today */
+.today-context-badge { display: inline-flex; align-items: center; gap: 4px; }
+.today-context-badge .tk-ic { width: 12px; height: 12px; }
+.today-context-badge.is-unassigned { background: var(--card-subtle, rgba(148,163,184,.15)); color: var(--text-muted); }
+.filter-today-section[hidden] { display: none; }
+.filter-check { display: flex; align-items: center; gap: 8px; font-size: 0.85rem; margin: 6px 0; cursor: pointer; }
+.filter-check-sub { margin-inline-start: 24px; color: var(--text-muted); }
+.filter-check input:disabled + * , .filter-check:has(input:disabled) { opacity: .6; cursor: default; }
+
 .subtasks-count-badge {
     font-size: 0.72rem;
     font-weight: 600;
@@ -4272,6 +4281,16 @@ body:has(#batchActionBar.open){padding-bottom:calc(var(--batch-clearance,240px) 
     margin-inline-end: 6px;
 }
 
+/* Phase 7.15: keep a note 48 more hours (shown when 12 hours or less remain) */
+.dump-note-extend {
+    width: auto;
+    padding: 2px 10px;
+    font-size: 0.72rem;
+    font-weight: 700;
+    white-space: nowrap;
+    margin-inline-end: 6px;
+}
+
 .dump-note-body {
     font-size: 0.88rem;
     line-height: 1.45;
@@ -6533,5 +6552,8 @@ html[data-motion] .race-badge{transition:none}
 .task-row.cal-dimmed:hover { opacity: 0.85; }
 .cal-arrow { background: none; border: 0; color: var(--text-muted); cursor: pointer; font: inherit; padding: 0 6px; }
 .cal-hidden-group[hidden] { display: none; }
+/* Phase 7.15: a collapsed calendar tree takes no space. `.task-subtree` is a grid, which beat the [hidden] attribute,
+   so only the dimmed group used to hide. Now every collapsed group (shown or dimmed children) is removed from layout. */
+.task-subtree[hidden] { display: none; }
 .cal-parent-link { background: none; border: 0; color: var(--text-muted); cursor: pointer; font: inherit; font-size: 0.78rem; padding: 0 4px; text-decoration: underline; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cal-parent-link:hover { color: var(--text-color); }

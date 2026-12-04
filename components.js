@@ -1787,7 +1787,8 @@ window.TaskitatorComponents = Object.freeze({
         const SORTERS = {
             alpha: (a, b) => cmpTitle(a.title, b.title) || cmpDefault(a, b),
             priority: (a, b) => cmpDefault(a, b),
-            required: (a, b) => (!!a.is_bonus - !!b.is_bonus) || cmpDefault(a, b)
+            required: (a, b) => (!!a.is_bonus - !!b.is_bonus) || cmpDefault(a, b),
+            date: (a, b) => cmpText(a.due_date || '9999', b.due_date || '9999') || cmpDefault(a, b)
         };
         function writeOrder(list) { list.forEach((t, i) => { t.order = i + 1; }); }
         function applyAutoSort(mode) {
@@ -3869,8 +3870,8 @@ window.TaskitatorComponents = Object.freeze({
                     // Phase 6.1.2: Early task from the task panel. An invalid date is skipped with a message; the rest still saves.
                     {const E = window.TaskitatorEarly, input = document.getElementById('editEarlyTaskDate'), row = document.getElementById('editEarlyTaskRow');
                     if (E && input && row && !row.hidden && input.value !== input.dataset.initial) {
-                        if (!input.value) delete task.early_date;
-                        else { const why = E.reason(E.index(host.tasks.getAll()), task, input.value, host.clock.today()); if (why) window.TaskitatorNotify(why + ' The early date was not changed.'); else task.early_date = input.value; }
+                        if (!input.value) { delete task.early_date; delete task.early_rollup; }
+                        else { const why = E.reason(E.index(host.tasks.getAll()), task, input.value, host.clock.today()); if (why) window.TaskitatorNotify(why + ' The early date was not changed.'); else { task.early_date = input.value; delete task.early_rollup; } }
                     }}
                     task.strict_prerequisites = willBeStrict;
                     {const sc = window.TaskitatorStatusCountUI?.value('edit'); if (sc !== undefined) task.status_count = sc;}

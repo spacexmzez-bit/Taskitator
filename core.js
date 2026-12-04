@@ -1479,7 +1479,8 @@ const SyncEngine = {
     editingPanelOpen() {
         if (typeof document === 'undefined' || !document.querySelector) return false;
         // Phase 7.12: Multiselect counts as an open panel (its button is .active while selecting).
-        return this.decisionOpen() || !!document.querySelector('.modal-overlay.open:not([data-sync-ignore]), #toggleSelectModeBtn.active');
+        // Phase 7.15: the calendar's multiselect holds the countdown too; closing it restarts the full window.
+        return this.decisionOpen() || !!document.querySelector('.modal-overlay.open:not([data-sync-ignore]), #toggleSelectModeBtn.active, #calSelectBtn.active');
     },
 
     // Phase 7.12: switching pages (also between views of the same HTML file) restarts a running countdown from the full window.
@@ -2732,7 +2733,7 @@ if (document.documentElement?.classList?.contains('auth-pending')) {
                 const timer = setTimeout(() => { channel.port1.close(); resolve(false); }, 1000);
                 channel.port1.onmessage = event => {
                     clearTimeout(timer); channel.port1.close();
-                    resolve(event.data?.version === 'taskitator-phase4-v90');
+                    resolve(event.data?.version === 'taskitator-phase4-v91');
                 };
                 controller.postMessage({ type: 'TASKITATOR_SECURITY_VERSION' }, [channel.port2]);
             });
