@@ -27,11 +27,36 @@ function set(tasks,ids,early,today){
   if(covered(t)){result.covered.push(id);continue;}
   const why=reason(by,t,early,today);
   if(why){result.skipped.push({id,title:t.title,reason:why});continue;}
-  t.early_date=early;result.set.push(id);
+  t.early_date=early;delete t.early_rollup;result.set.push(id);
  }
  return result;
 }
-function clear(tasks,ids){let n=0;const pick=new Set(ids);for(const t of tasks)if(pick.has(t.id)&&t.early_date!==undefined){delete t.early_date;n++;}return n;}
+function clear(tasks,ids){let n=0;const pick=new Set(ids);for(const t of tasks)if(pick.has(t.id)&&t.early_date!==undefined){delete t.early_date;delete t.early_rollup;n++;}return n;}
+// Phase 7.15: umbrella rule. When 2 or more active children of a parent share an early date, the parent shows early on the
+// earliest such shared date. A parent set this way carries early_rollup, so it follows its children: it moves or clears
+// when the shared date changes or goes away. A parent's own (manual) early date that is the same or earlier is kept.
+// Deepest parents first, so a grandparent sees its children's new dates. Returns the number of parents changed.
+function rollup(tasks,today){
+ const list=(tasks||[]).filter(Boolean),by=index(list),kids=new Map();
+ for(const t of list)if(t.status==='active'&&t.parent_id&&by.has(t.parent_id)){if(!kids.has(t.parent_id))kids.set(t.parent_id,[]);kids.get(t.parent_id).push(t);}
+ const depth=t=>{let d=0;for(let n=t;n&&n.parent_id&&by.has(n.parent_id)&&d<100;n=by.get(n.parent_id))d++;return d;};
+ const parents=[...kids.keys()].map(id=>by.get(id)).sort((a,b)=>depth(b)-depth(a));
+ let changed=0;
+ for(const p of parents){
+  const counts=new Map();
+  for(const c of kids.get(p.id))if(date(c.early_date)&&c.early_date>=today)counts.set(c.early_date,(counts.get(c.early_date)||0)+1);
+  const shared=[...counts].filter(([,n])=>n>=2).map(([d])=>d).sort()[0]||null;
+  const auto=p.early_rollup===true;
+  if(!shared||p.status!=='active'||reason(by,p,shared,today)){
+   if(auto){delete p.early_date;delete p.early_rollup;changed++;}
+   continue;
+  }
+  if(!auto&&date(p.early_date)&&p.early_date<=shared)continue;
+  if(auto&&p.early_date===shared)continue;
+  p.early_date=shared;p.early_rollup=true;changed++;
+ }
+ return changed;
+}
 // Is this early appearance showing today? Requires a still-valid early date (before the current due date).
 function showing(by,task,today){return !!task&&task.status==='active'&&task.early_date===today&&!task.recurrence_series_id&&!task.smart_early_date&&(dueOf(by,task)||'')>today;}
 // Display copies for today's view. The real task is untouched; the copy is optional work dated today.
@@ -53,7 +78,7 @@ function apply(snapshot,now=Date.now()){
  for(const t of snapshot.tasks||[]){
   if(t.early_date===undefined)continue;
   const due=dueOf(by,t);
-  if(t.status!=='active'||!date(t.early_date)||t.early_date<today||!due||t.early_date>=due)delete t.early_date;
+  if(t.status!=='active'||!date(t.early_date)||t.early_date<today||!due||t.early_date>=due){delete t.early_date;delete t.early_rollup;}
  }
  return snapshot;
 }
@@ -75,5 +100,5 @@ function guard(previous,next){
 // Tasks whose early date was added or changed in this snapshot (these need Pro).
 function changed(previous,next){const before=index(previous?.tasks);return (next?.tasks||[]).filter(t=>t.early_date!==undefined&&t.early_date!==null&&before.get(t.id)?.early_date!==t.early_date);}
 function addDays(d,n){if(!date(d))return '';const x=new Date(d+'T00:00Z');x.setUTCDate(x.getUTCDate()+n);return x.toISOString().slice(0,10);}
-root.TaskitatorEarly={date,index,dueOf,reason,set,clear,showing,view,appearance,apply,guard,changed,addDays};
+root.TaskitatorEarly={date,index,dueOf,reason,set,clear,rollup,showing,view,appearance,apply,guard,changed,addDays};
 })(typeof window==='undefined'?globalThis:window);
