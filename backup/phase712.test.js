@@ -21,7 +21,7 @@ test('markup: two tabs, calendar pane and unassigned pane, old flat card gone', 
 function engine(tasksIn, flaggedIds) {
     const mk = () => ({ children: [], className: '', style: {}, classList: { _s: new Set(), add(...a) { a.forEach(x => this._s.add(x)); }, contains(x) { return this._s.has(x); } }, dataset: {}, setAttribute() {}, addEventListener() {}, appendChild(c) { this.children.push(c); return c; }, insertBefore(c) { this.children.unshift(c); }, set innerHTML(v) { this.children = []; this._h = v; }, get innerHTML() { return this._h || ''; }, get firstChild() { return this.children[0]; } });
     const body = src.slice(src.indexOf('function renderTreeInto'), src.indexOf('const calTr ='));
-    const ctx = { tasks: tasksIn, projects: [], selectedDateStr: '2026-12-01', console, TaskitatorSafety: { setProjectLabel() {} }, window: {}, document: { createElement: mk },
+    const ctx = { tasks: tasksIn, projects: [], selectedDateStr: '2026-12-01', selectMode: false, selectedIds: new Set(), toggleSelected() {}, console, TaskitatorSafety: { setProjectLabel() {} }, window: {}, document: { createElement: mk },
         earlyAppearance: () => '', getNormalizedTaskDueDate: t => t.due_date || '', showCalendarCompleteNote() {}, openFromCalendar() {}, loadData() {}, saveDataAndSync() {}, refreshCalendar() {} };
     vm.createContext(ctx);
     vm.runInContext(body, ctx);

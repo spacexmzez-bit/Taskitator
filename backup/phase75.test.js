@@ -209,7 +209,7 @@ test('wiring: Worker routes, old Universe collab gone, lazy collab view', () => 
     assert.doesNotMatch(index, /src="collab-ui\.js/, 'collab-ui.js is loaded only when a collab is opened');
     assert.match(read('friends-ui.js'), /location\.hash = '#collab-' \+ id/);
     assert.match(read('sw.js'), /'\.\/collab-ui\.js'/);
-    assert.match(read('sw.js'), /taskitator-phase4-v89/);
+    assert.match(read('sw.js'), /taskitator-phase4-v90/);
     const ar = read('locales/ar.js');
     for (const k of ['Challenges', 'Send challenge', 'Forfeit', 'Delete collab', 'Leave collab', '{0} started this collab. You can complete what you’re assigned and comment.', '{0} of {1} done']) assert.ok(ar.includes('"' + k + '"'), k);
     // Keys never start with "@{0}": translateText buckets patterns by their first word, and "@" never equals "@name".
