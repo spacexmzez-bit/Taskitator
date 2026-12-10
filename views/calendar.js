@@ -7,8 +7,16 @@ const SETTINGS_KEY = 'taskitator_settings';
 
 let tasks = [];
 let projects = [];
-let currentDate = new Date();
-let selectedDateStr = new Date().toISOString().split('T')[0];
+// Phase 7.16: Riyadh time. "Today" is the app's logical day (the "new day begins at" setting), never the UTC date or the device's own day.
+function calToday(ms = Date.now()) {
+    let hour = 0;
+    try { hour = JSON.parse(localStorage.getItem('taskitator_settings') || '{}').day_start_hour; } catch (e) { hour = 0; }
+    return window.TaskitatorTime.day(ms, Number.parseInt(hour, 10));
+}
+// A Date whose local year, month and day are the given YYYY-MM-DD, so the month grid never depends on the device timezone.
+function calDateOf(str) { const [y, m, d] = String(str).split('-').map(Number); return new Date(y, m - 1, d, 12); }
+let currentDate = calDateOf(calToday());
+let selectedDateStr = calToday();
 
 // Phase 7.14: calendar multiselect. Off until the Select button turns it on. Keys are strings (task ids as data attributes).
 let selectMode = false;
@@ -54,7 +62,7 @@ function earlyAppearance(task) {
 function getNormalizedTaskDueDate(task) {
     const raw = String(task.due_date || '').trim().toLowerCase();
     if (!raw) return '';
-    if (raw === 'today') return new Date().toISOString().split('T')[0];
+    if (raw === 'today') return calToday();
     if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw;
     return '';
 }
@@ -82,7 +90,7 @@ function renderCalendar() {
     const offset = (firstDayIndex === 0 ? 6 : firstDayIndex - 1); // Monday start
     const daysInMonth = new Date(year, month + 1, 0).getDate();
 
-    const todayStr = new Date().toISOString().split('T')[0];
+    const todayStr = calToday();
 
     // Compute task date map
     const activeTasks = tasks.filter(t => t.status === 'active');
@@ -169,8 +177,8 @@ function renderAgenda() {
     list.innerHTML = '';
 
     const dateParts = selectedDateStr.split('-');
-    const dateObj = new Date(dateParts[0], dateParts[1] - 1, dateParts[2]);
-    const options = { weekday: 'long', year: 'numeric', month: 'short', day: 'numeric' };
+    const dateObj = new Date(Date.UTC(dateParts[0], dateParts[1] - 1, dateParts[2], 12));
+    const options = { weekday: 'long', year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' };
     document.getElementById('selectedDateHeading').textContent = (window.TaskitatorI18n?.date(dateObj, options) ?? dateObj.toLocaleDateString(undefined, options));
 
     const activeTasks = tasks.filter(t => t.status === 'active');
@@ -266,21 +274,19 @@ function buildCard(task, depth, cx, isTop) {
     checkBtn.type = 'button';
     checkBtn.setAttribute('aria-label', 'Complete it from Today or General');
     // Phase 4.0: tasks are never completed from the calendar; the circle only explains where to go.
-    checkBtn.addEventListener('click', (e) => { e.stopPropagation(); showCalendarCompleteNote(); });
+    checkBtn.addEventListener('click', (e) => { e.stopPropagation(); if (selectMode) toggleSelected(task.id); else showCalendarCompleteNote(); });
     // Phase 7.14: in select mode a row toggles its selection. Phase 7.15: dimmed context rows can be selected too.
     row.addEventListener('click', () => { if (!selectMode) openFromCalendar(task.id); else toggleSelected(task.id); });
     window.TaskitatorIcons?.decorateTask?.({ li, row, checkBtn, task, depth });
     if (selectMode) {
-        checkBtn.hidden = true;
-        const pick = document.createElement('input');
-        pick.type = 'checkbox';
-        pick.className = 'cal-select-check';
-        pick.checked = selectedIds.has(String(task.id));
-        pick.setAttribute('aria-label', 'Select ' + task.title);
-        pick.addEventListener('click', e => e.stopPropagation());
-        pick.addEventListener('change', () => toggleSelected(task.id));
-        main.appendChild(pick);
-        if (selectedIds.has(String(task.id))) row.classList.add('cal-selected');
+        // Phase 7.16: identical to Today's row: a check-square that toggles, and row-selected on the node and the row.
+        const on = selectedIds.has(String(task.id));
+        checkBtn.className = 'check-square' + (on ? ' selected' : '');
+        checkBtn.textContent = on ? '✓' : '';
+        checkBtn.title = on ? 'Deselect task' : 'Select task';
+        checkBtn.removeAttribute('aria-label');
+        if (on) { row.classList.add('row-selected'); li.classList.add('row-selected'); }
+        if (deleteMode && deleteBlock(task.id)) li.classList.add('batch-undeletable');
     }
     main.appendChild(checkBtn);
 
@@ -327,7 +333,7 @@ function buildCard(task, depth, cx, isTop) {
             loadData();
             const current = tasks.find(item => item.id === task.id && item.status === 'active');
             if (current && !getNormalizedTaskDueDate(current)) {
-                current.due_date = new Date().toISOString().split('T')[0];
+                current.due_date = calToday();
                 saveDataAndSync();
             }
             refreshCalendar();
@@ -443,8 +449,8 @@ document.getElementById('nextMonthBtn').addEventListener('click', () => {
 });
 
 document.getElementById('todayJumpBtn').addEventListener('click', () => {
-    currentDate = new Date();
-    selectedDateStr = new Date().toISOString().split('T')[0];
+    currentDate = calDateOf(calToday());
+    selectedDateStr = calToday();
     renderCalendar();
     renderAgenda();
 });
@@ -458,43 +464,74 @@ function refreshCalendar() {
 document.getElementById('calRefreshBtn')?.addEventListener('click', refreshCalendar);
 document.getElementById('calAddTaskBtn')?.addEventListener('click', () => createFromCalendar(selectedDateStr));
 
-// ---- Phase 7.14: calendar multiselect -------------------------------------------------------------------------------
-// Bulk rules live in bulk-actions.js (same guards as the Tasks batch bar). This section only collects the selection,
-// builds the rule primitives from the stored settings, and writes the result back.
+// ---- Phase 7.16: calendar multiselect = a copy of Today's multiselect ----------------------------------------------
+// The bar and the five batch dialogs are cloned from Today's markup, so the UI is identical. Only what the calendar
+// cannot reach is removed (batch review). Bulk rules come from bulk-actions.js, the same guards the Today bar uses.
+let deleteMode = false;
+const calBar = () => document.getElementById('calBatchBar');
+const deleteBlock = id => window.TaskitatorSafety?.deletionError(tasks, id, Boolean(window.TaskitatorEngine?.EmergencyManager?.isBypassActive?.())) || null;
+function cloneById(srcId, dstId) {
+    const src = document.getElementById(srcId);
+    if (!src || document.getElementById(dstId)) return document.getElementById(dstId);
+    const c = src.cloneNode(true);
+    c.id = dstId;
+    c.querySelectorAll('[id]').forEach(el => { el.id = 'cal-' + el.id; });
+    c.querySelectorAll('[aria-controls]').forEach(el => el.setAttribute('aria-controls', 'cal-' + el.getAttribute('aria-controls')));
+    c.querySelectorAll('[for]').forEach(el => el.setAttribute('for', 'cal-' + el.getAttribute('for')));
+    document.body.appendChild(c);
+    return c;
+}
+const calEl = id => document.getElementById('cal-' + id);
+let calBuilt = false;
+function buildBatchUi() {
+    if (calBuilt) return;
+    if (!document.getElementById('batchActionBar')) return;
+    calBuilt = true;
+    cloneById('batchActionBar', 'calBatchBar');
+    ['batchTagsModal', 'batchPriorityModal', 'batchDueDateModal', 'batchBonusModal', 'batchStatusModal'].forEach(id => cloneById(id, 'cal-' + id));
+    // Not reachable from the calendar: batch review.
+    calEl('batchReviewSelectedBtn')?.remove();
+    calBar()?.querySelector('.batch-cost-warning')?.remove();
+    wireBatchUi();
+}
 function setSelectMode(on) {
     selectMode = Boolean(on);
-    if (!selectMode) selectedIds.clear();
+    deleteMode = false;
+    selectedIds.clear();
+    buildBatchUi();
     const btn = document.getElementById('calSelectBtn');
     if (btn) { btn.setAttribute('aria-pressed', String(selectMode)); btn.classList.toggle('active', selectMode); }
-    const bar = document.getElementById('calBulkBar');
-    if (bar) bar.hidden = !selectMode;
+    updateBulkBar();
+    refreshCalendar();
+}
+function setDeleteMode(on) {
+    deleteMode = Boolean(on) && selectMode;
+    if (deleteMode) for (const id of [...selectedIds]) if (deleteBlock(id)) selectedIds.delete(id);
+    updateBulkBar();
     refreshCalendar();
 }
 function visibleSelectableIds() {
     return [...document.querySelectorAll('.task-row[data-task-id]')]
-        .filter(r => !r.closest('[hidden]') && r.querySelector('.cal-select-check') && !r.querySelector('.cal-select-check').disabled)
+        .filter(r => !r.closest('[hidden]') && !(deleteMode && deleteBlock(r.dataset.taskId)))
         .map(r => r.dataset.taskId);
-}
-function syncSelectionDom() {
-    document.querySelectorAll('.task-row[data-task-id]').forEach(r => {
-        const on = selectedIds.has(r.dataset.taskId);
-        r.classList.toggle('cal-selected', on);
-        const c = r.querySelector('.cal-select-check');
-        if (c) c.checked = on;
-    });
 }
 function toggleSelected(id) {
     const key = String(id);
-    if (selectedIds.has(key)) selectedIds.delete(key); else selectedIds.add(key);
-    syncSelectionDom();
+    if (selectedIds.has(key)) selectedIds.delete(key);
+    else {
+        const blocked = deleteMode ? deleteBlock(key) : null;
+        if (blocked) { window.TaskitatorNotify?.(blocked); return; }
+        selectedIds.add(key);
+    }
     updateBulkBar();
+    refreshCalendar();
 }
 function toggleSelectAllVisible() {
     const visible = visibleSelectableIds();
     const allOn = visible.length > 0 && visible.every(id => selectedIds.has(id));
     visible.forEach(id => (allOn ? selectedIds.delete(id) : selectedIds.add(id)));
-    syncSelectionDom();
     updateBulkBar();
+    refreshCalendar();
 }
 function bulkPriorities() {
     try {
@@ -504,21 +541,25 @@ function bulkPriorities() {
     return BULK_PRIORITY_DEFAULTS;
 }
 function updateBulkBar() {
-    const count = document.getElementById('calBulkCount');
-    if (count) count.textContent = `${selectedIds.size} selected`;
+    const bar = calBar();
+    if (!bar) return;
+    bar.classList.toggle('open', selectMode);
+    bar.classList.toggle('delete-mode', deleteMode);
+    const label = calEl('batchSelectedCountLabel');
+    if (label) label.textContent = selectMode ? (deleteMode ? `${selectedIds.size} to delete` : `${selectedIds.size} Selected`) : '0 Selected';
     const visible = visibleSelectableIds();
-    const all = document.getElementById('calBulkSelectAll');
+    const all = calEl('batchSelectAllBtn');
     if (all) all.textContent = visible.length && visible.every(id => selectedIds.has(id)) ? 'Deselect all' : 'Select all';
-    const op = document.getElementById('calBulkOp')?.value;
-    const show = (id, on) => { const el = document.getElementById(id); if (el) el.hidden = !on; };
-    show('calBulkTags', op === 'tags');
-    show('calBulkPriority', op === 'priority');
-    show('calBulkDate', op === 'due' || op === 'early');
-    const prio = document.getElementById('calBulkPriority');
-    if (prio && op === 'priority') prio.replaceChildren(...bulkPriorities().map(p => new Option(p.name, p.id)));
+    const ad = calEl('batchApplyDeleteBtn');
+    if (ad) { ad.disabled = selectedIds.size === 0; ad.textContent = `Apply · delete ${selectedIds.size}`; }
+    let st = {}; try { st = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}') || {}; } catch (e) { st = {}; }
+    const sb = calEl('batchOpenStatusBtn');
+    if (sb) sb.hidden = !(window.TaskitatorStatusCount && window.TaskitatorStatusCount.mode(st) === 'normal' && st.status_bulk === true);
+    const resize = () => document.documentElement.style.setProperty('--batch-clearance', bar.classList.contains('open') ? (Math.ceil(bar.getBoundingClientRect().height) + 32) + 'px' : '0px');
+    requestAnimationFrame(resize);
 }
 function bulkContext() {
-    // Reads the `tasks` that applyBulk already loaded. Reloading here would swap the array out from under the caller.
+    // Reads the `tasks` that runBulk already loaded. Reloading here would swap the array out from under the caller.
     let settings = {};
     try { settings = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}') || {}; } catch (e) { settings = {}; }
     const SC = window.TaskitatorStatusCount;
@@ -555,41 +596,134 @@ function bulkContext() {
         dueNow: t => SC.dueNow(byId, t, today),
     };
 }
-async function applyBulk() {
+// Runs one bulk operation on the selection, closes the dialog and, like Today, keeps select mode on with an empty selection.
+function runBulk(op, value, modalId) {
     const B = window.TaskitatorBulk;
     loadData();
-    const op = document.getElementById('calBulkOp')?.value;
     const ids = tasks.filter(t => selectedIds.has(String(t.id))).map(t => t.id);
-    if (!B || !ids.length) { window.TaskitatorNotify?.('Select at least one task first.'); return; }
-    let value = null;
-    if (op === 'tags') value = (document.getElementById('calBulkTags')?.value || '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
-    if (op === 'priority') {
-        value = document.getElementById('calBulkPriority')?.value || null;
-        if (!value) { window.TaskitatorNotify?.('Choose a priority.'); return; }
-    }
-    if (op === 'due' || op === 'early') value = document.getElementById('calBulkDate')?.value || '';
-    if (op === 'delete') {
-        const ok = await window.TaskitatorConfirm({
-            title: `Delete ${ids.length} task${ids.length === 1 ? '' : 's'}?`,
-            message: 'These tasks and all their subtasks will move to Trash.',
-            confirmLabel: 'Delete', tone: 'danger'
-        });
-        if (!ok) return;
-    }
+    if (!B || !ids.length) { window.TaskitatorNotify?.('Please select at least one task first.'); return; }
     let result;
     try { result = B.apply(tasks, ids, op, value, bulkContext()); }
     catch (err) { window.TaskitatorNotify?.(err.message); return; }
     if (result.changed) saveDataAndSync();
+    if (modalId) document.getElementById(modalId)?.classList.remove('open');
+    selectedIds.clear();
+    updateBulkBar();
+    refreshCalendar();
+    renderUnscheduledBacklog();
     const parts = [`${result.changed} updated.`];
     if (result.skipped.length) parts.push(`${result.skipped.length} skipped: ${result.skipped.slice(0, 3).map(x => `"${x.title}" (${x.reason})`).join('; ')}`);
     window.TaskitatorNotify?.(parts.join(' '));
-    setSelectMode(false);
+}
+async function applyBulkDelete() {
+    const chosen = [...selectedIds];
+    if (!chosen.length) { window.TaskitatorNotify?.('Select at least one task to delete.'); return; }
+    const ok = await window.TaskitatorConfirm({
+        title: `Delete ${chosen.length} task${chosen.length === 1 ? '' : 's'}?`,
+        message: `${chosen.length === 1 ? 'This task' : 'These tasks'} and all subtasks will move to Trash.`,
+        confirmLabel: 'Delete', tone: 'danger'
+    });
+    if (!ok) return;
+    const B = window.TaskitatorBulk;
+    loadData();
+    const ids = tasks.filter(t => selectedIds.has(String(t.id))).map(t => t.id);
+    const result = B.apply(tasks, ids, 'delete', null, bulkContext());
+    if (result.changed) saveDataAndSync();
+    selectedIds.clear();
+    deleteMode = false;
+    updateBulkBar();
+    refreshCalendar();
+    renderUnscheduledBacklog();
+    window.TaskitatorNotify?.(result.skipped.length ? `Moved ${result.changed} task${result.changed === 1 ? '' : 's'} to Trash. ${result.skipped.length} could not be deleted.` : `Moved ${result.changed} task${result.changed === 1 ? '' : 's'} to Trash.`);
+}
+function wireBatchUi() {
+    const need = () => { if (!selectedIds.size) { window.TaskitatorNotify?.('Please select at least one task first.'); return false; } return true; };
+    const open = id => document.getElementById(id)?.classList.add('open');
+    const close = id => document.getElementById(id)?.classList.remove('open');
+    calEl('batchSelectAllBtn')?.addEventListener('click', toggleSelectAllVisible);
+    calEl('batchCancelBtn')?.addEventListener('click', () => { if (deleteMode) setDeleteMode(false); else setSelectMode(false); });
+    calEl('batchDeleteBtn')?.addEventListener('click', () => setDeleteMode(true));
+    calEl('batchApplyDeleteBtn')?.addEventListener('click', applyBulkDelete);
+    // Tags
+    const tagSet = new Set();
+    const paintTags = () => {
+        const box = calEl('batchTagCloud'); if (!box) return;
+        box.replaceChildren();
+        let tags = ['study', 'work', 'personal'];
+        try { const s = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}'); if (Array.isArray(s.custom_tags)) tags = s.custom_tags; } catch (e) { /* defaults */ }
+        tags.forEach(tag => {
+            const pill = document.createElement('span');
+            pill.className = 'tag-select-pill' + (tagSet.has(tag) ? ' selected' : '');
+            pill.textContent = tag;
+            pill.addEventListener('click', () => { if (tagSet.has(tag)) tagSet.delete(tag); else tagSet.add(tag); paintTags(); });
+            box.appendChild(pill);
+        });
+    };
+    calEl('batchOpenTagsBtn')?.addEventListener('click', () => { if (!need()) return; tagSet.clear(); paintTags(); open('cal-batchTagsModal'); });
+    calEl('closeBatchTagsBtn')?.addEventListener('click', () => close('cal-batchTagsModal'));
+    calEl('applyBatchTagsBtn')?.addEventListener('click', () => runBulk('tags', [...tagSet], 'cal-batchTagsModal'));
+    // Priority
+    let prio = null;
+    calEl('batchOpenPriorityBtn')?.addEventListener('click', () => {
+        if (!need()) return;
+        const list = bulkPriorities();
+        prio = list.length ? list.reduce((a, b) => (b.rank > a.rank ? b : a)).id : null;
+        const box = calEl('batchPriorityCloud');
+        box.replaceChildren();
+        list.forEach(p => {
+            const pill = document.createElement('span');
+            pill.className = 'priority-select-pill' + (prio === p.id ? ' selected' : '');
+            const dot = document.createElement('span');
+            dot.className = 'priority-color-dot';
+            dot.style.backgroundColor = window.TaskitatorSafety?.cssColor ? window.TaskitatorSafety.cssColor(p.color) : p.color;
+            pill.append(dot, ' ' + p.name);
+            if (prio === p.id) pill.style.color = dot.style.backgroundColor;
+            pill.addEventListener('click', () => { prio = p.id; box.querySelectorAll('.priority-select-pill').forEach(el => { el.classList.remove('selected'); el.style.color = ''; }); pill.classList.add('selected'); pill.style.color = dot.style.backgroundColor; });
+            box.appendChild(pill);
+        });
+        open('cal-batchPriorityModal');
+    });
+    calEl('closeBatchPriorityBtn')?.addEventListener('click', () => close('cal-batchPriorityModal'));
+    calEl('applyBatchPriorityBtn')?.addEventListener('click', () => { if (!prio) { window.TaskitatorNotify?.('Choose a priority.'); return; } runBulk('priority', prio, 'cal-batchPriorityModal'); });
+    // Due date / early date
+    calEl('batchOpenDueDateBtn')?.addEventListener('click', () => {
+        if (!need()) return;
+        const dueIn = calEl('batchDueDateInput'); if (dueIn) dueIn.value = calToday();
+        const early = calEl('batchEarlyToggle'); if (early) { early.checked = false; early.disabled = false; }
+        const note = calEl('batchEarlyNotice'); if (note) { note.style.display = 'none'; note.textContent = ''; }
+        open('cal-batchDueDateModal');
+    });
+    calEl('closeBatchDueDateBtn')?.addEventListener('click', () => close('cal-batchDueDateModal'));
+    calEl('batchEarlyHelpBtn')?.addEventListener('click', () => {
+        const help = calEl('batchEarlyHelp'), btn = calEl('batchEarlyHelpBtn');
+        if (!help) return;
+        help.hidden = !help.hidden;
+        btn.setAttribute('aria-expanded', String(!help.hidden));
+    });
+    calEl('applyBatchDueDateBtn')?.addEventListener('click', () => {
+        const date = calEl('batchDueDateInput')?.value || '';
+        runBulk(calEl('batchEarlyToggle')?.checked ? 'early' : 'due', date, 'cal-batchDueDateModal');
+    });
+    calEl('batchEarlyClearBtn')?.addEventListener('click', () => {
+        loadData();
+        const ids = tasks.filter(t => selectedIds.has(String(t.id))).map(t => t.id);
+        const removed = window.TaskitatorEarly.clear(tasks, ids);
+        if (removed) saveDataAndSync();
+        close('cal-batchDueDateModal');
+        selectedIds.clear(); updateBulkBar(); refreshCalendar(); renderUnscheduledBacklog();
+        window.TaskitatorNotify?.(removed ? `${removed} early date(s) removed. Due dates are unchanged.` : 'None of the selected tasks had an early date.');
+    });
+    // Bonus and phone-lock counting
+    calEl('batchOpenBonusBtn')?.addEventListener('click', () => { if (need()) open('cal-batchBonusModal'); });
+    calEl('closeBatchBonusBtn')?.addEventListener('click', () => close('cal-batchBonusModal'));
+    calEl('applyBatchBonusBtn')?.addEventListener('click', () => runBulk('bonus_on', null, 'cal-batchBonusModal'));
+    calEl('applyBatchUnbonusBtn')?.addEventListener('click', () => runBulk('bonus_off', null, 'cal-batchBonusModal'));
+    calEl('batchOpenStatusBtn')?.addEventListener('click', () => { if (need()) open('cal-batchStatusModal'); });
+    calEl('closeBatchStatusBtn')?.addEventListener('click', () => close('cal-batchStatusModal'));
+    calEl('applyBatchStatusOnBtn')?.addEventListener('click', () => runBulk('count_on', null, 'cal-batchStatusModal'));
+    calEl('applyBatchStatusOffBtn')?.addEventListener('click', () => runBulk('count_off', null, 'cal-batchStatusModal'));
 }
 document.getElementById('calSelectBtn')?.addEventListener('click', () => setSelectMode(!selectMode));
-document.getElementById('calBulkCancel')?.addEventListener('click', () => setSelectMode(false));
-document.getElementById('calBulkSelectAll')?.addEventListener('click', toggleSelectAllVisible);
-document.getElementById('calBulkOp')?.addEventListener('change', updateBulkBar);
-document.getElementById('calBulkApply')?.addEventListener('click', applyBulk);
 // Changing month, day view or tab clears the selection, so the bar never acts on tasks the user can't see.
 const clearSelectionOnNavigate = () => setTimeout(() => { if (selectMode && selectedIds.size) { selectedIds.clear(); refreshCalendar(); renderUnscheduledBacklog(); } }, 0);
 for (const id of ['prevMonthBtn', 'nextMonthBtn', 'todayJumpBtn', 'calTabCalendar', 'calTabUnassigned']) document.getElementById(id)?.addEventListener('click', clearSelectionOnNavigate);
