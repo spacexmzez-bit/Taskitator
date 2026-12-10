@@ -190,7 +190,7 @@ test('today: subtasks stand as today, later or unassigned', () => {
 });
 test('today: subtasks not on today show their date or an Unassigned tag', () => {
     assert.match(app, /currentView === 'today' && depth > 0 && !task\.early_due/);
-    assert.match(app, /standing === 'later' \? String\(task\.due_date\)\.trim\(\) : 'Unassigned'/);
+    assert.match(app, /txt\.textContent = 'Unassigned'/);
 });
 test('today only: a filter option on Today, Include unassigned on by default', () => {
     assert.match(html, /id="filterTodaySection" class="filter-today-section" hidden/);

@@ -291,6 +291,8 @@
         if (Number.isNaN(d.getTime())) return '';
         const loc = state.lang === 'en' ? enLocale : INTL[state.lang];
         const o = clockOpts(opts, named(opts) ? undefined : method !== 'toLocaleDateString');
+        // Phase 7.16: Riyadh time everywhere. A call site can still name its own timeZone (for example 'UTC' for a plain date).
+        if (!o.timeZone) o.timeZone = 'Asia/Riyadh';
         try { return d[method](loc, o); }
         catch { return d[method](); }
     }

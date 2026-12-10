@@ -1,6 +1,6 @@
 // File: sw.js
 // Taskitator Service Worker
-const CACHE_NAME = 'taskitator-phase4-v91';
+const CACHE_NAME = 'taskitator-phase4-v93';
 
 self.addEventListener('message', event => {
     if (event.data?.type === 'TASKITATOR_SECURITY_VERSION') {
@@ -78,6 +78,8 @@ const STATIC_ASSETS = [
     './icon/icon-512.png',
     './theme-boot.js',
     './i18n.js',
+    './riyadh-time.js',
+    './notifications.js',
     './locales/ar.js',
     './locales/clerk-ar.js',
     './rtl.css',
@@ -224,4 +226,17 @@ self.addEventListener('fetch', (event) => {
             });
         })
     );
+});
+
+// Phase 7.16.1: notification buttons wake the app and pass the action to the page, which applies the normal rules.
+self.addEventListener('notificationclick', event => {
+    event.notification.close();
+    const action = event.action || '', data = event.notification.data || {};
+    event.waitUntil((async () => {
+        const list = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+        const client = list[0] || await self.clients.openWindow('./index.html');
+        if (!client) return;
+        try { await client.focus?.(); } catch (e) { /* not focusable */ }
+        if (action) setTimeout(() => client.postMessage({ type: 'taskitator-notify-action', action, data }), list[0] ? 0 : 2500);
+    })());
 });

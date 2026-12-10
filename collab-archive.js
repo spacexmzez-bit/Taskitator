@@ -43,7 +43,7 @@
     const isArchive = data => Boolean(data && typeof data === 'object' && data.format === FORMAT);
     function fileName(v, now = Date.now()) {
         const slug = String(v?.title || '').normalize('NFKC').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'collab';
-        return `taskitator-collab-${slug}-${new Date(now).toISOString().slice(0, 10)}.json`;
+        return `taskitator-collab-${slug}-${(globalThis.TaskitatorTime ? globalThis.TaskitatorTime.day(now) : new Date(now + 10800000).toISOString().slice(0, 10))}.json`;
     }
     function download(v) {
         const name = fileName(v);

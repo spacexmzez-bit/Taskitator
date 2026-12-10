@@ -895,7 +895,7 @@ window.TaskitatorComponents = Object.freeze({
             // Phase 6.1.1: refuse phone-lock loosenings locally (the Worker refuses them too).
             {const SC=window.TaskitatorStatusCount;if(SC&&!window.TaskitatorEngine?.EmergencyManager?.isBypassActive?.()){
                 let st={};try{st=JSON.parse(localStorage.getItem('taskitator_settings')||'{}')||{};}catch(e){}
-                const day=liveHost.clock?.today?.()||new Date().toISOString().slice(0,10),after=current.map(o=>changes.find(t=>t.id===o.id)||o).concat(changes.filter(t=>!current.some(o=>o.id===t.id)));
+                const day=liveHost.clock?.today?.()||window.TaskitatorTime.day(),after=current.map(o=>changes.find(t=>t.id===o.id)||o).concat(changes.filter(t=>!current.some(o=>o.id===t.id)));
                 const l=SC.loosenings({tasks:current,settings:st},{tasks:after,settings:st},day);
                 if(l.tasks.length&&SC.pending(current,day,st)){window.TaskitatorNotify(l.tasks[0].message+' Nothing was saved.');return false;}}}
             for(const t of changes){const i=current.findIndex(o=>o.id===t.id);if(i<0)current.push(t);else current[i]=t;}

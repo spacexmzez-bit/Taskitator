@@ -2,7 +2,7 @@
 
 Taskitator is a browser task manager with nested tasks, projects, scheduled and flexible breaks, offline personal editing, proof-based completion, a focus timer, an AI Copilot, cloud synchronization, phone-blocking integration, and collaborative workspaces called **Universes**. The frontend is static HTML/CSS/JavaScript. Its authenticated backend runs in a Cloudflare Worker and a Durable Object; Universe records use D1, and Universe attachments use R2.
 
-This guide describes the source as of **Phase 7.15 (4 December 2026)**: 257 files, including 28 PNG assets. **Part 1** is the user guide: every feature of Taskitator on the web, where it is, how to use it step by step, and the rules and limits behind it. **Part 2** is the code and architecture guide. The source describes the app's behavior; live configuration, credentials and provider availability depend on the deployment. Older Part 2 sections describe the code as it was first inspected (commit `99b4282`, 5 November 2026) plus the phase notes that followed; where a statement and the current code differ, the code wins.
+This guide describes the source as of **Phase 7.16.1 (9 December 2026)**: 261 files, including 28 PNG assets. **Part 1** is the user guide: every feature of Taskitator on the web, where it is, how to use it step by step, and the rules and limits behind it. **Part 2** is the code and architecture guide. The source describes the app's behavior; live configuration, credentials and provider availability depend on the deployment. Older Part 2 sections describe the code as it was first inspected (commit `99b4282`, 5 November 2026) plus the phase notes that followed; where a statement and the current code differ, the code wins.
 
 ## Contents
 
@@ -1842,6 +1842,10 @@ Paths are relative to the repository root. This is the complete file list as of 
 | [`bulk-actions.test.js`](bulk-actions.test.js) | Phase 7.14: bulk rules, skips with reasons, and the no-completion rule. |
 | [`dump-notes.js`](dump-notes.js) | Phase 7.15: Distraction Dump note rules: manual title or the first 4 words (no AI titles); 48-hour lifetime with "Extend 48h" once 12 hours or less remain. |
 | [`phase715.test.js`](phase715.test.js) | Phase 7.15: Sleep Lock weekdays, dump titles and extension, date sort, Pull from tomorrow help, calendar collapse and multiselect, early-date umbrella rule, Today context badges and Today only filter. |
+| [`riyadh-time.js`](riyadh-time.js) | Phase 7.16: the shared Riyadh clock (UTC+3, no daylight saving): the logical day, week shifting and the day-start hour. Every date the app derives uses it, never the UTC date or the device's zone. |
+| [`phase716.test.js`](phase716.test.js) | Phase 7.16: blocked periods, Pomodoro auto break, Riyadh time, the phone Unassigned tag and the calendar multiselect clone. |
+| [`notifications.js`](notifications.js) | Phase 7.16.1: system notifications (Web Notifications API via the service worker): Pomodoro and break alerts with end times, Pause and Stop break buttons where the browser supports them. |
+| [`phase7161.test.js`](phase7161.test.js) | Phase 7.16.1: notification settings, permission, hooks and wiring. |
 | [`phase714.test.js`](phase714.test.js) | Phase 7.14: calendar multiselect wiring and quick subtask NLP (parse on space, chip removal restores the token). |
 | [`phase74.test.js`](phase74.test.js) | Phase 7.4: priority, project and tag shortcut matching, mention list rows and wiring, tour card scroll and pinned buttons. |
 | [`friends-backend.js`](friends-backend.js) | Phase 7.0 friends service on the Worker (requests, block, privacy, cheers, overview with points); Phase 7.5 challenges; Phase 7.6 group challenges, anti-cheat log (`chRecord`) and `GET /friends/challenges/live`. |
@@ -2375,3 +2379,15 @@ Version/guard tables are part of the execution contract. A failed guard constrai
 | [`universe_accept_guard`](uni/universe-schema.sql#L96) | trigger | `universe_invitations` |
 | [`universe_accept_member`](uni/universe-schema.sql#L105) | trigger | `universe_invitations` |
 | [`universe_operation_guard`](uni/universe-schema.sql#L108) | trigger | `universe_operations` |
+
+## Phase 7.16 changes
+
+- **Blocked periods** (Settings → Day & week → Break limits & strict modes, below Scheduled Strict Mode): rows of weekdays, each with time blocks (≤3 h each, ≥30 min apart, ≤12 h a day, same-day). A Flexible break cannot start inside a block and is capped to end when the next block starts, after a golden-orange confirm. Running breaks, scheduled and reserved breaks and Emergency Bypass are not affected. The Worker checks once in `flex_start`.
+- **Pomodoro auto break**: off by default; at a large break the timer starts a real Flexible break of the same length first. Not available under either strict mode. Ending the timer ends the break and returns unused allowance.
+- **Riyadh time** everywhere (`riyadh-time.js`, `i18n.js` default zone, break core `today`, calendar, week keys).
+- **Phones**: the "Unassigned" tag under Today tasks shows only its icon below 640px.
+- **Calendar multiselect** is a clone of Today's bar, dialogs and row selection, minus batch review.
+
+## Phase 7.16.1 changes
+
+- **System notifications** for Pomodoro phase changes and Flexible breaks (start and end). Enabled from a checkbox in the timer settings (needs a click for the browser permission). Text shows end times; web notifications cannot tick live. A **Pause** button (Pomodoro) and **Stop break** button (only once the server allows ending) appear where the browser supports notification buttons; both act through the normal app rules. Closed-browser alerts would need server push, not included.

@@ -52,7 +52,7 @@
     function btn(text, onClick, cls = 'icon-btn', label) { const b = el('button', cls, text); b.type = 'button'; if (label) { b.setAttribute('aria-label', t(label)); b.title = t(label); } b.addEventListener('click', onClick); return b; }
     const stamp = at => (window.TaskitatorI18n?.dateTime?.(at, { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' }))
         ?? new Date(at).toLocaleString(undefined, { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' });
-    const today = () => window.TaskitatorRecurrence?.today?.() || new Date().toISOString().slice(0, 10);
+    const today = () => window.TaskitatorRecurrence?.today?.() || window.TaskitatorTime.day();
 
     async function api(path, body) {
         const auth = window.TaskitatorAuth;

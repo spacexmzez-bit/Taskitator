@@ -1054,6 +1054,7 @@ body {
 /* Phase 7.15: Today context for subtasks that are not on today */
 .today-context-badge { display: inline-flex; align-items: center; gap: 4px; }
 .today-context-badge .tk-ic { width: 12px; height: 12px; }
+@media (max-width: 639px) { .today-context-badge.is-unassigned .ctx-text { display: none; } .today-context-badge.is-unassigned { padding-inline: 6px; } }
 .today-context-badge.is-unassigned { background: var(--card-subtle, rgba(148,163,184,.15)); color: var(--text-muted); }
 .filter-today-section[hidden] { display: none; }
 .filter-check { display: flex; align-items: center; gap: 8px; font-size: 0.85rem; margin: 6px 0; cursor: pointer; }
@@ -5394,6 +5395,16 @@ html[data-tier="pro"] .copilot-model-chip::before { content: '\25C6\00A0'; color
 .strict-warning { color: #fde047; margin: 4px 0 10px; }
 .strict-allowance select { max-width: 220px; }
 .strict-days { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; }
+/* Phase 7.16: Blocked periods */
+.strict-blocked { margin-top: 14px; }
+.blocked-row { padding: 10px; border: 1px solid var(--border-color); border-radius: 10px; margin-top: 8px; display: flex; flex-direction: column; gap: 8px; }
+.blocked-days { display: flex; flex-wrap: wrap; gap: 6px; }
+.blocked-day { display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border: 1px solid var(--border-color); border-radius: 999px; font-size: .8rem; font-weight: 600; cursor: pointer; }
+.blocked-day.is-taken { opacity: .45; cursor: not-allowed; }
+.blocked-day:has(input:checked) { background: var(--accent-soft, rgba(99,102,241,.18)); border-color: var(--accent, #6366f1); }
+.blocked-time { display: flex; align-items: center; gap: 8px; }
+.blocked-row-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+
 .strict-day { padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border-color); }
 .strict-day.is-off { opacity: 0.75; border-style: dashed; }
 .strict-day-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
@@ -6526,13 +6537,6 @@ html[data-motion] .race-badge{transition:none}
 @media (max-width: 600px) { .cal-refresh-label { display: none; } }
 /* Phase 7.14: calendar multiselect */
 .cal-title-actions .icon-btn[aria-pressed="true"] { outline: 2px solid var(--accent-color, #6366f1); outline-offset: -2px; }
-.cal-bulk-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px; margin: 8px 0; border: 1px solid var(--border-color); border-radius: 8px; background: var(--card-bg); }
-.cal-bulk-bar[hidden] { display: none; }
-.cal-bulk-bar select, .cal-bulk-bar input { padding: 4px 6px; border-radius: 6px; border: 1px solid var(--border-color); background: var(--card-bg); color: var(--text-color); }
-.cal-bulk-bar select[hidden], .cal-bulk-bar input[hidden] { display: none; }
-.cal-select-check { width: 16px; height: 16px; margin-inline-end: 6px; flex-shrink: 0; cursor: pointer; }
-.cal-select-check:disabled { cursor: default; opacity: 0.4; }
-.task-row.cal-selected { outline: 2px solid var(--accent-color, #6366f1); outline-offset: -2px; }
 .cal-add-btn { margin-inline-start: auto; }
 @media (max-width: 600px) { .cal-add-btn { padding: 4px 8px; } }
 
@@ -6557,3 +6561,11 @@ html[data-motion] .race-badge{transition:none}
 .task-subtree[hidden] { display: none; }
 .cal-parent-link { background: none; border: 0; color: var(--text-muted); cursor: pointer; font: inherit; font-size: 0.78rem; padding: 0 4px; text-decoration: underline; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cal-parent-link:hover { color: var(--text-color); }
+.focus-timer-hint{display:block;margin-top:-8px;font-size:.75rem;color:var(--text-muted)}
+
+/* Phase 7.16: the calendar's cloned batch bar follows Today's delete mode. */
+#calBatchBar .cal-hide, #calBatchBar #cal-batchApplyDeleteBtn { display: none; }
+#calBatchBar.delete-mode #cal-batchApplyDeleteBtn { display: inline-flex; }
+#calBatchBar.delete-mode #cal-batchOpenTagsBtn, #calBatchBar.delete-mode #cal-batchOpenPriorityBtn, #calBatchBar.delete-mode #cal-batchOpenDueDateBtn,
+#calBatchBar.delete-mode #cal-batchOpenBonusBtn, #calBatchBar.delete-mode #cal-batchOpenStatusBtn, #calBatchBar.delete-mode #cal-batchDeleteBtn { display: none; }
+html[data-shell]:not([data-shell="calendar"]) #calBatchBar { display: none !important; }

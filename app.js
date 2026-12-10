@@ -381,7 +381,7 @@ window.TaskitatorAgent = (() => {
 
         // READ: get_tasks
         if (name === 'get_tasks') {
-            const todayStr = new Date().toISOString().split('T')[0];
+            const todayStr = new Date(Date.now() + 10800000 - (Number(JSON.parse(localStorage.getItem('taskitator_settings') || '{}').day_start_hour) || 0) * 3600000).toISOString().slice(0, 10); // Riyadh logical day
             const filter = args.filter || 'today';
 
             const expired = window.TaskitatorRootCompletion?.hiddenNow(tasks) || new Set();
@@ -646,7 +646,7 @@ window.TaskitatorAgent = (() => {
         let all=[]; try { all=JSON.parse(localStorage.getItem('taskitator_tasks')||'[]'); } catch { return true; }
         if(!Array.isArray(all)) return true;
         const byId=new Map(all.filter(Boolean).map(t=>[t.id,t]));
-        const today=window.TaskitatorEngine?.BreakEngine?.getLogicalDayBounds?.().dateStr || new Date().toLocaleDateString('en-CA');
+        const today=window.TaskitatorEngine?.BreakEngine?.getLogicalDayBounds?.().dateStr || window.TaskitatorTime.day();
         return all.some(t=>{
             if(!t || t.status!=='active' || t.is_bonus) return false;
             const visited=new Set(); let node=t;
@@ -724,7 +724,7 @@ ${formattedInput}`;
             }));
 
             // Generate downloadable file
-            const dateStr = new Date().toISOString().split('T')[0];
+            const dateStr = window.TaskitatorTime.day();
             let fileContent = '';
 
             if (format === 'md') {
@@ -1081,8 +1081,7 @@ window.TaskitatorApp = (() => {
         if (window.TaskitatorEngine?.BreakEngine?.getLogicalDayBounds) {
             return TaskitatorEngine.BreakEngine.getLogicalDayBounds().dateStr;
         }
-        const d = new Date();
-        return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+        return window.TaskitatorTime.day(Date.now(), window.TaskitatorTime.dayStartHour(JSON.parse(localStorage.getItem('taskitator_settings') || '{}')));
     }
 
     // =========================================================================
@@ -2746,7 +2745,15 @@ window.TaskitatorApp = (() => {
                 <button type="button" class="icon-btn btn-block ${reason ? 'is-unavailable' : 'btn-primary btn-solid-primary'}" data-flex="until" aria-disabled="${!!reason}" data-reason="${this.esc(reason)}">Until allowance ends (${this.esc(this.minutesText(f.max_custom))})</button>
                 ${f.strict ? `<p class="break-panel-note strict-note"><svg class="tk-ic" aria-hidden="true" focusable="false"><use href="#ic-lock"></use></svg> Flexible Strict Mode: every break lasts at least <strong>${f.minimum} minutes</strong>, and at least <strong>${f.minimum} minutes</strong> must pass before the next one.</p>` : ''}
 
-                <small class="break-panel-note">Starts now. It can be ended after ${f.minimum} minutes and stops by itself at its length, when the allowance runs out, or at the day reset. Each started minute counts as a full minute.</small>`;
+                <small class="break-panel-note">Starts now. It can be ended after ${f.minimum} minutes and stops by itself at its length, when the allowance runs out, or at the day reset. Each started minute counts as a full minute.</small>${this.blockedNote(f, view)}`;
+        },
+
+        // Phase 7.16: today's blocked periods, so the cap on a Flexible break is never a surprise.
+        blockedNote(f, view) {
+            const now = window.TaskitatorEngine?.BreakEngine?.serverNow?.() ?? Date.now(), list = (f.blocked || []).filter(t => t.end_at > now);
+            if (!list.length) return '';
+            const text = list.slice(0, 4).map(t => `${this.clockText(t.start_at, view.timezone)}–${this.clockText(t.end_at, view.timezone)}`).join(', ');
+            return `<small class="break-panel-note break-blocked-note">Blocked periods: ${this.esc(text)}. A Flexible break can't start inside one, and one that would run into it is shortened to end when it begins.</small>`;
         },
 
         confirmMessage(lines) { return lines.map(line => '• ' + line).join('\n'); },
@@ -2907,6 +2914,19 @@ window.TaskitatorApp = (() => {
             const f = view.flexible, length = mode === 'until' ? f.max_custom : minutes;
             if (mode === 'custom' && (!Number.isInteger(minutes) || minutes < f.minimum || minutes > f.max_custom)) {
                 this.showError(`Choose a whole number of minutes from ${f.minimum} to ${f.max_custom}.`); return;
+            }
+            // Phase 7.16: a blocked period starts before this break would end. Offer the longest break that fits, in a golden-orange
+            // alert. Cancel starts nothing and uses no allowance. Worked out from the last server answer; the server re-checks the start.
+            const cap = engine.flexCap ? engine.flexCap(length) : { capped: false };
+            if (cap.capped) {
+                if (cap.max < f.minimum) { this.showError(`A blocked period starts in ${cap.max} minute${cap.max === 1 ? '' : 's'}, which is less than the ${f.minimum}-minute minimum. You can start a Flexible break after it ends.`); return; }
+                const okCap = await window.TaskitatorConfirm({ tone: 'warning', title: `The longest break you can start now is ${this.minutesText(cap.max)}`, confirmLabel: `Start ${this.minutesText(cap.max)} break`,
+                    message: this.confirmMessage([
+                        `You asked for ${mode === 'until' ? 'a break until your allowance ends' : this.minutesText(length)}, but a blocked period starts at ${this.clockText(cap.next_at, view.timezone)}. The break will end exactly then.`,
+                        `You can't end it during its first ${f.minimum} minutes.`, 'It uses your daily break allowance; each started minute counts as a full minute.']) });
+                if (!okCap) return;
+                await this.run(() => engine.startFlexible('custom', cap.max), 'Break started.');
+                return;
             }
             const ok = await window.TaskitatorConfirm({ title: `Start a ${mode === 'until' ? 'break until your allowance ends' : this.minutesText(length) + ' break'} now?`, confirmLabel: 'Start break',
                 message: this.confirmMessage([
@@ -3442,7 +3462,12 @@ window.TaskitatorApp = (() => {
                     if (standing !== 'today') {
                         const ctx = document.createElement('span');
                         ctx.className = 'due-badge today-context-badge ' + (standing === 'later' ? 'is-later' : 'is-unassigned');
-                        tkLabel(ctx, standing === 'later' ? 'calendar' : 'inbox', standing === 'later' ? String(task.due_date).trim() : 'Unassigned');
+                        if (standing === 'later') tkLabel(ctx, 'calendar', String(task.due_date).trim());
+                        else {
+                            // Phase 7.16: phones keep only the icon (the text tag is hidden below 640px by CSS); tablets and desktops keep the text.
+                            const txt = document.createElement('span'); txt.className = 'ctx-text'; txt.textContent = 'Unassigned';
+                            ctx.replaceChildren(tkIcon('inbox'), txt); ctx.setAttribute('aria-label', 'Unassigned: no date of its own');
+                        }
                         ctx.title = standing === 'later' ? 'Due on ' + String(task.due_date).trim() + ', not today' : 'No date of its own';
                         main.appendChild(ctx);
                     }
@@ -3570,7 +3595,8 @@ window.TaskitatorApp = (() => {
 
             const due = String(t.due_date || '').trim().toLowerCase();
             const doneMs = typeof t.completed_at === 'number' ? t.completed_at : Date.parse(t.completed_at || '');
-            const compDate = Number.isFinite(doneMs) ? new Date(doneMs).toISOString().split('T')[0] : '';
+            // Phase 7.16: the logical Riyadh day the task was completed on.
+            const compDate = Number.isFinite(doneMs) ? window.TaskitatorTime.day(doneMs, window.TaskitatorTime.dayStartHour(JSON.parse(localStorage.getItem('taskitator_settings') || '{}'))) : '';
             return due === 'today' || due === todayStr || compDate === todayStr;
         });
 

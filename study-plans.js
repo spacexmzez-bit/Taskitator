@@ -26,8 +26,7 @@ async function access() {
 const canEdit = () => pro === true;
 const planOf = id => M.plans(tasks).find(p => p.id === id);
 function localToday() {
-    const h = Number(settings.day_start_hour) || 0, d = new Date(Date.now() - (h >= 0 && h <= 4 ? h : 0) * 3600000);
-    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    return window.TaskitatorTime.day(Date.now(), Number(settings.day_start_hour) || 0);
 }
 
 // Save, push now, and put everything back if the server refuses (offline keeps the change and syncs later). Returns true when saved.

@@ -24,6 +24,9 @@ export const STRICT = Object.freeze({
     flexMin: 30, flexMax: 60,                  // Flexible Strict Mode minimum (minutes)
     deadlineMin: 60, deadlineMax: 18 * 60, deadlineStep: 15   // Scheduled deadline after day start
 });
+// Phase 7.16: Blocked periods. A Flexible break can't START inside one, and it can't run into the next one.
+// Rows each cover a set of weekdays (a weekday is in one row at most) and carry that row's clock blocks.
+export const BLOCKED = Object.freeze({ blockMax: 180, gapMin: 30, dayMax: 720, rowsMax: 7, blocksMax: 8 });
 const MIN = 60000, OPERATION = /^[A-Za-z0-9_-]{8,100}$/;
 const core = () => {
     if (!globalThis.TaskitatorBreaks) throw fail(503, 'BREAKS_UNAVAILABLE', 'Break rules are unavailable. Retry shortly.');
@@ -91,7 +94,7 @@ export function defaultStrict() {
     const days = {};
     for (let d = 0; d < 7; d++) days[d] = { mode: 'default', breaks: [] };
     return { allowance: BREAKS.allowance, flexible: { enabled: false, minimum: STRICT.flexMin },
-        scheduled: { enabled: false, deadline_minutes: 8 * 60, default: [], days }, timezone: null };
+        scheduled: { enabled: false, deadline_minutes: 8 * 60, default: [], days }, blocked: { rows: [] }, timezone: null };
 }
 // Daily maximum for a config (older saved configs have none: 3 hours). A day keeps the
 // maximum it was locked with, so a later change never rewrites a chosen day.
@@ -143,6 +146,7 @@ export function normalizeStrict(input, b) {
     if (f.minimum > allowance) throw fail(400, 'INVALID_STRICT', 'The Flexible minimum can’t be longer than your daily maximum.');
     out.allowance = allowance;
     out.flexible = { enabled: f.enabled, minimum: f.minimum };
+    out.blocked = normalizeBlocked(input.blocked);
     out.scheduled.enabled = s.enabled; out.scheduled.deadline_minutes = d;
     out.scheduled.default = strictPlan(s.default ?? [], b, 'Default plan', allowance);
     const names = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -153,6 +157,53 @@ export function normalizeStrict(input, b) {
     }
     out.timezone = typeof input.timezone === 'string' ? core().timezone(input.timezone) : null;
     return out;
+}
+// ---- Blocked periods (Phase 7.16) ---------------------------------------------------
+const clockMinutes = v => { const m = /^(\d{2}):(\d{2})$/.exec(typeof v === 'string' ? v.slice(0, 5) : ''); return m && +m[1] < 24 && +m[2] < 60 ? +m[1] * 60 + +m[2] : NaN; };
+const dayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+// Validate and normalise the blocked rows. Throws a 400 that names the problem.
+export function normalizeBlocked(input) {
+    if (input === undefined || input === null) return { rows: [] };
+    const rows = input.rows;
+    if (!Array.isArray(rows) || rows.length > BLOCKED.rowsMax) throw fail(400, 'INVALID_BLOCKED', `Use at most ${BLOCKED.rowsMax} blocked-period rows.`);
+    const seen = new Set(), out = [];
+    for (const row of rows) {
+        const days = row?.days, blocks = row?.blocks;
+        if (!Array.isArray(days) || !days.length || days.some(d => !Number.isInteger(d) || d < 0 || d > 6) || new Set(days).size !== days.length)
+            throw fail(400, 'INVALID_BLOCKED', 'Choose at least one weekday for every blocked-period row.');
+        for (const d of days) { if (seen.has(d)) throw fail(400, 'INVALID_BLOCKED', `${dayNames[d]} is in more than one row. A weekday can only be in one row.`); seen.add(d); }
+        if (!Array.isArray(blocks) || !blocks.length || blocks.length > BLOCKED.blocksMax) throw fail(400, 'INVALID_BLOCKED', `Add 1 to ${BLOCKED.blocksMax} blocked periods to every row, or remove the row.`);
+        const list = blocks.map(b => ({ start: String(b?.start || '').slice(0, 5), end: String(b?.end || '').slice(0, 5) })).map(b => ({ ...b, s: clockMinutes(b.start), e: clockMinutes(b.end) }));
+        if (list.some(b => !Number.isFinite(b.s) || !Number.isFinite(b.e))) throw fail(400, 'INVALID_BLOCKED', 'Complete both times of every blocked period.');
+        if (list.some(b => b.e <= b.s)) throw fail(400, 'INVALID_BLOCKED', 'A blocked period must start and end on the same day, with the end after the start.');
+        if (list.some(b => b.e - b.s > BLOCKED.blockMax)) throw fail(400, 'INVALID_BLOCKED', 'A blocked period can be at most 3 hours long.');
+        list.sort((a, b) => a.s - b.s);
+        if (list.some((b, i) => i && b.s - list[i - 1].e < BLOCKED.gapMin)) throw fail(400, 'INVALID_BLOCKED', `Leave at least ${BLOCKED.gapMin} minutes between blocked periods.`);
+        if (list.reduce((sum, b) => sum + b.e - b.s, 0) > BLOCKED.dayMax) throw fail(400, 'INVALID_BLOCKED', 'Blocked time can be at most 12 hours a day.');
+        out.push({ days: [...days].sort((a, b) => a - b), blocks: list.map(({ start, end }) => ({ start, end })) });
+    }
+    return { rows: out };
+}
+// Absolute blocked intervals for the calendar day of `now` and the next one, in the account's timezone.
+export function blockedIntervals(cfg, now, zone) {
+    const rows = cfg?.blocked?.rows;
+    if (!Array.isArray(rows) || !rows.length) return [];
+    const z = core().timezone(zone), today = core().parts(now, z).date, out = [];
+    for (const date of [today, addDate(today, 1)]) {
+        const day = weekday(date), b = { dateStr: date, timezone: z, dayStartHour: 0 };
+        for (const row of rows) if (row.days.includes(day)) for (const x of row.blocks) {
+            const t = core().interval({ start: x.start, end: x.end }, b);
+            if (Number.isFinite(t.startTime) && Number.isFinite(t.endTime)) out.push({ start_at: t.startTime, end_at: t.endTime });
+        }
+    }
+    return out.sort((a, b) => a.start_at - b.start_at);
+}
+// Where `now` stands against the blocked periods: inside one, or the start of the next one.
+export function blockLimit(cfg, now, zone) {
+    const list = blockedIntervals(cfg, now, zone);
+    const inside = list.find(t => now >= t.start_at && now < t.end_at) || null;
+    const next = list.find(t => t.start_at > now) || null;
+    return { inside, next: next ? next.start_at : null };
 }
 // Required work for today (same due-date rules as the phone gate, bonus tasks excluded).
 // Corrupt entries count as required so they cannot unlock strict settings.
@@ -316,6 +367,9 @@ export class BreakSystems {
         else if (gap) flexReason = `Flexible Strict Mode needs ${minimum} minutes between breaks. You can start again in ${Math.ceil((gap - now) / MIN)} min.`;
         else if (remaining < minimum) flexReason = `Less than ${minimum} minutes of today’s break allowance remain.`;
         else if (untilReset < minimum * MIN) flexReason = `Less than ${minimum} minutes remain before the day resets.`;
+        // Phase 7.16: blocked periods (skipped by an emergency bypass). The client works out the length cap from `blocked`.
+        const bypassOn = !!extra?.strict?.bypass, blocks = blockedIntervals(cfg, now, r.timezone), inBlock = blocks.find(t => now >= t.start_at && now < t.end_at);
+        if (!flexReason && inBlock && !bypassOn) flexReason = `Flexible breaks are blocked until ${clock(inBlock.end_at, r.timezone)}.`;
         const presets = BREAKS.presets.map(minutes => ({ minutes, available: !flexReason && minutes <= remaining && minutes >= minimum,
             reason: flexReason || (minutes < minimum ? `Flexible Strict Mode requires at least ${minimum} minutes.` : minutes > remaining ? `Only ${remaining} minutes of allowance remain.` : '') }));
         const strict = strictDay(r, cfg);
@@ -328,8 +382,8 @@ export class BreakSystems {
                 planning: r.planning ? { started_at: r.planning.started_at, deadline: r.planning.deadline, saved: !!r.planning.saved, open } : null,
                 can_start_planning: !planReason && !open, can_edit: open, locked: scheduledLocked(r), reason: planReason, final: saved && !open },
             flexible: {
-                active: a ? { id: a.id, mode: a.mode, minutes: a.minutes, started_at: a.started_at, ends_at: a.planned_end, can_end_at: a.minimum_end, minimum: a.minimum || BREAKS.flexMinimum } : null,
-                minimum, strict: !!cfg?.flexible?.enabled, gap_until: gap, gap_minutes: cfg?.flexible?.enabled ? minimum : 0, presets, max_custom: Math.max(0, remaining), can_start: !flexReason, reason: flexReason,
+                active: a ? { id: a.id, mode: a.mode, minutes: a.minutes, started_at: a.started_at, ends_at: a.planned_end, can_end_at: a.minimum_end, minimum: a.minimum || BREAKS.flexMinimum, ...(a.auto ? { auto: true } : {}) } : null,
+                minimum, strict: !!cfg?.flexible?.enabled, gap_until: gap, gap_minutes: cfg?.flexible?.enabled ? minimum : 0, blocked: bypassOn ? [] : blocks, presets, max_custom: Math.max(0, remaining), can_start: !flexReason, reason: flexReason,
                 sessions: r.flexible.sessions.map(({ operation_id, ...s }) => s)
             },
             strict_today: strict ? { covered: strict.covered, weekday: strict.weekday, ...(strict.covered ? { deadline: strict.deadline, mode: strict.mode,
@@ -386,7 +440,7 @@ export class BreakSystems {
                 await this.persist(tx, account, r, index, created);
                 return this.view(r, now, strictFor(next, r.date), this.strictInfo(next, snapshot, r, now, bypass));
             }
-            const replay = this.apply(r, action, body, now, cfg);
+            const replay = this.apply(r, action, body, now, cfg, bypass);
             if (r.system && !Number.isInteger(r.allowance)) r.allowance = allowanceOf(cfg); // the day keeps its maximum
             const info = this.strictInfo(doc, snapshot, r, now, bypass);
             if (replay) return { ...this.view(r, now, cfg, info), replayed: true };
@@ -406,8 +460,10 @@ export class BreakSystems {
         const latest = { ...defaultStrict(), ...(doc?.current?.config || {}), allowance: allowanceOf(doc?.current?.config) };
         // An older page that doesn't know the daily maximum keeps the saved one.
         const allowance = body.config?.allowance ?? latest.allowance;
-        const next = normalizeStrict({ ...body.config, allowance, timezone: body.timezone ?? body.config?.timezone }, bounds(r));
-        const changed = ['allowance', 'flexible', 'scheduled'].some(k => !same(latest[k], next[k]));
+        // An older page that doesn't know blocked periods keeps the saved ones.
+        const blocked = body.config?.blocked ?? latest.blocked;
+        const next = normalizeStrict({ ...body.config, allowance, blocked, timezone: body.timezone ?? body.config?.timezone }, bounds(r));
+        const changed = ['allowance', 'flexible', 'scheduled', 'blocked'].some(k => !same(latest[k], next[k]));
         const required = requiredTasksToday(snapshot, now);
         if (required && changed && !bypass)
             throw fail(403, 'STRICT_LOCKED', `Break settings can’t be changed while ${required} required task${required === 1 ? '' : 's'} for today ${required === 1 ? 'is' : 'are'} unfinished. An emergency bypass lifts this.`);
@@ -421,7 +477,7 @@ export class BreakSystems {
     }
 
     // Returns true for a harmless repeat (nothing to store); throws when the action is not allowed.
-    apply(r, action, body, now, cfg = null) {
+    apply(r, action, body, now, cfg = null, bypass = false) {
         const open = planningOpen(r, now), minimum = flexMinimum(cfg);
         if (action === 'lock') {
             if (body.system !== 'scheduled') throw fail(400, 'INVALID_SYSTEM', 'Only Scheduled breaks can be locked.');
@@ -495,6 +551,9 @@ export class BreakSystems {
             if (typeof op !== 'string' || !OPERATION.test(op)) throw fail(400, 'INVALID_OPERATION', 'A valid request ID is required.');
             if (r.flexible.active?.operation_id === op || r.flexible.sessions.some(s => s.operation_id === op)) return true;
             if (scheduledLocked(r)) throw fail(409, 'SYSTEM_LOCKED', 'Scheduled breaks are locked for today.');
+            // Phase 7.16: a Pomodoro auto break is a normal Flexible break, but never under either strict mode.
+            const auto = body.auto === true;
+            if (auto && (cfg?.flexible?.enabled || cfg?.scheduled?.enabled)) throw fail(409, 'AUTO_STRICT', 'Automatic breaks don’t work while a strict break mode is on.');
             if (r.flexible.active) throw fail(409, 'BREAK_ACTIVE', 'A Flexible break is already running.');
             if (reservedRunning(r, now)) throw fail(409, 'BREAK_ACTIVE', 'A reserved break is running.');
             const gap = flexGapUntil(r, cfg);
@@ -512,11 +571,23 @@ export class BreakSystems {
                     throw fail(400, 'INVALID_DURATION', `Choose a whole number of minutes from ${minimum} to ${remaining}.`);
             } else if (body.mode === 'until') minutes = remaining;
             else throw fail(400, 'INVALID_DURATION', 'Choose a break length.');
+            // Phase 7.16: blocked periods. Checked here, in the request that starts the break, so the client needs no extra
+            // call. An emergency bypass skips the rule. Scheduled and reserved breaks never reach this code.
+            if (!bypass) {
+                const lim = blockLimit(cfg, now, r.timezone);
+                if (lim.inside) throw fail(409, 'BLOCKED_PERIOD', `Flexible breaks can’t start during a blocked period. This one ends at ${clock(lim.inside.end_at, r.timezone)}.`);
+                if (lim.next !== null && now + minutes * MIN > lim.next) {
+                    const max = Math.floor((lim.next - now) / MIN);
+                    throw fail(409, 'BLOCK_LIMIT', max >= minimum
+                        ? `A blocked period starts at ${clock(lim.next, r.timezone)}. The longest Flexible break you can start now is ${max} minutes.`
+                        : `A blocked period starts in ${max} minutes, which is less than the ${minimum}-minute minimum. You can start a Flexible break after it ends.`);
+                }
+            }
             const intervals = r.scheduled.breaks.map(b => core().interval(b, bounds(r)));
             if (intervals.some(t => now >= t.startTime && now < t.endTime)) throw fail(409, 'BREAK_OVERLAP', 'A Scheduled break is already running.');
             if (intervals.some(t => t.startTime > now && t.startTime < now + minutes * MIN)) throw fail(409, 'BREAK_OVERLAP', 'This Flexible break would overlap a Scheduled break. Choose a shorter break.');
             r.flexible.active = { id: 'brk_' + crypto.randomUUID(), operation_id: op, mode: body.mode, minutes,
-                started_at: now, planned_end: Math.min(now + minutes * MIN, r.cycle_end), minimum_end: now + minimum * MIN, minimum };
+                started_at: now, planned_end: Math.min(now + minutes * MIN, r.cycle_end), minimum_end: now + minimum * MIN, minimum, ...(auto ? { auto: true } : {}) };
             lock(r, 'flexible', 'flex_start', now);
             return false;
         }
@@ -527,7 +598,8 @@ export class BreakSystems {
             throw fail(409, 'NO_ACTIVE_BREAK', 'No Flexible break is running.');
         }
         if (body.break_id && body.break_id !== a.id) throw fail(409, 'BREAK_CHANGED', 'This break has already ended. Refresh the break panel.');
-        if (now < a.minimum_end) throw fail(409, 'MINIMUM_NOT_REACHED', `This Flexible break can be ended after ${a.minimum || BREAKS.flexMinimum} minutes.`);
+        // Phase 7.16: ending the Pomodoro timer ends its own auto break at once; unused minutes are simply not charged.
+        if (now < a.minimum_end && !(a.auto === true && body.timer_end === true)) throw fail(409, 'MINIMUM_NOT_REACHED', `This Flexible break can be ended after ${a.minimum || BREAKS.flexMinimum} minutes.`);
         finish(r, now, 'manual', limitOf(r, cfg));
         return false;
     }

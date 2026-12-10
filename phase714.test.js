@@ -15,13 +15,12 @@ test('markup: Select button sits in the title row next to Refresh and Today', ()
     assert.match(row, /id="calSelectBtn"[^>]*aria-pressed="false"/);
 });
 
-test('markup: bulk bar offers every bulk action and no completion or batch review', () => {
-    const bar = html.slice(html.indexOf('id="calBulkBar"'), html.indexOf('id="calBulkCancel"'));
-    for (const op of ['delete', 'tags', 'priority', 'due', 'early', 'bonus_on', 'bonus_off', 'count_on', 'count_off']) {
-        assert.match(bar, new RegExp(`value="${op}"`));
-    }
-    assert.ok(!/value="(complete|review)"/.test(bar));
-    assert.ok(!/batch-?review/i.test(bar));
+test('markup: the calendar bar is cloned from Today (7.16) and omits batch review and completion', () => {
+    assert.ok(!html.includes('id="calBulkBar"'));
+    assert.match(cal, /cloneById\('batchActionBar', 'calBatchBar'\)/);
+    assert.match(cal, /calEl\('batchReviewSelectedBtn'\)\?\.remove\(\)/);
+    for (const op of ['delete', 'tags', 'priority', 'due', 'early', 'bonus_on', 'bonus_off', 'count_on', 'count_off']) assert.ok(cal.includes("'" + op + "'"), op);
+    assert.ok(!/op === 'complete'/.test(cal));
 });
 
 test('wiring: bulk script loads before the calendar and is cached for offline', () => {
@@ -33,7 +32,7 @@ test('wiring: bulk script loads before the calendar and is cached for offline', 
 test('calendar: bulk apply goes through the shared rules and saves the array it changed', () => {
     assert.match(cal, /B\.apply\(tasks, ids, op, value, bulkContext\(\)\)/);
     // Regression guard: bulkContext must not reload storage, which would swap the array out from under apply().
-    const body = cal.slice(cal.indexOf('function bulkContext()'), cal.indexOf('async function applyBulk()'));
+    const body = cal.slice(cal.indexOf('function bulkContext()'), cal.indexOf('// Runs one bulk operation'));
     assert.ok(!/loadData\(\)/.test(body));
 });
 
@@ -49,12 +48,8 @@ test('calendar: navigation clears the selection so the bar never acts on hidden 
 });
 
 test('calendar: delete asks for confirmation and completion is not reachable from the bar', () => {
-    assert.match(cal, /if \(op === 'delete'\) \{\s*const ok = await window\.TaskitatorConfirm/);
+    assert.match(cal, /async function applyBulkDelete\(\) \{[\s\S]*?await window\.TaskitatorConfirm/);
     assert.ok(!/op === 'complete'/.test(cal));
-});
-
-test('styles: bar, checkbox and selected-row rules exist', () => {
-    for (const sel of ['.cal-bulk-bar {', '.cal-select-check {', '.task-row.cal-selected {']) assert.ok(css.includes(sel), sel);
 });
 
 test('subtask NLP: space commits a resolved token, unknown names stay literal', () => {

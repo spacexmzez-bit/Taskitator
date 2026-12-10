@@ -293,7 +293,7 @@ import { proofRequestBody } from './pro-proof-payload.js';
         }catch(error){return {valid:false,error:error.message};}
     }
     function normalize(raw,date,now=Date.now()){
-        const today=new Date(now).toISOString().slice(0,10),out={};
+        const today=new Date(now+10800000).toISOString().slice(0,10),out={};
         if(Array.isArray(raw))raw={[date||today]:{breaks:raw,locked:true}};
         if(!raw||typeof raw!=='object')return out;
         for(const [key,value]of Object.entries(raw))if(validDate(key)&&key>=addDate(today,-RETENTION)&&key<=addDate(today,2)){
@@ -314,7 +314,7 @@ import { proofRequestBody } from './pro-proof-payload.js';
         return out;
     }
     function activeBreak(raw,settings={},now=Date.now()){
-        const utc=new Date(now).toISOString().slice(0,10);
+        const utc=new Date(now+10800000).toISOString().slice(0,10);
         const source=Array.isArray(raw)?{[bounds(settings,now).dateStr]:{breaks:raw}}:raw||{};
         for(let i=-2;i<=1;i++){
             const date=addDate(utc,i),record=source[date],items=Array.isArray(record)?record:record?.breaks;

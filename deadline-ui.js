@@ -28,8 +28,8 @@
     const universe = () => new URLSearchParams(location.search).get('view') === 'universe';
     function fmt(day) {
         if (!D()?.validDay(day)) return day || '';
-        const d = new Date(day + 'T12:00:00');
-        try { return window.TaskitatorI18n?.date?.(d, { month: 'short', day: 'numeric' }) || d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }); } catch { return day; }
+        const d = new Date(day + 'T12:00:00Z');
+        try { return window.TaskitatorI18n?.date?.(d, { month: 'short', day: 'numeric', timeZone: 'UTC' }) || d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' }); } catch { return day; }
     }
     function el(tag, cls, text) { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
     const icon = key => { const I = window.TaskitatorIcons, s = el('span', 'tk-inline-ic'); s.setAttribute('aria-hidden', 'true'); if (I?.has?.(key)) s.append(I.node(key)); return s; };

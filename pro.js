@@ -364,7 +364,7 @@ window.TaskitatorSafety = {
         }catch(error){return {valid:false,error:error.message};}
     }
     function normalize(raw,date,now=Date.now()){
-        const today=new Date(now).toISOString().slice(0,10),out={};
+        const today=new Date(now+10800000).toISOString().slice(0,10),out={};
         if(Array.isArray(raw))raw={[date||today]:{breaks:raw,locked:true}};
         if(!raw||typeof raw!=='object')return out;
         for(const [key,value]of Object.entries(raw))if(validDate(key)&&key>=addDate(today,-RETENTION)&&key<=addDate(today,2)){
@@ -385,7 +385,7 @@ window.TaskitatorSafety = {
         return out;
     }
     function activeBreak(raw,settings={},now=Date.now()){
-        const utc=new Date(now).toISOString().slice(0,10);
+        const utc=new Date(now+10800000).toISOString().slice(0,10);
         const source=Array.isArray(raw)?{[bounds(settings,now).dateStr]:{breaks:raw}}:raw||{};
         for(let i=-2;i<=1;i++){
             const date=addDate(utc,i),record=source[date],items=Array.isArray(record)?record:record?.breaks;
@@ -768,7 +768,7 @@ const TaskitatorEngine = {
         PLANNING_WINDOW_MS:600000,ALLOWANCE_MINUTES:180,FLEX_MINIMUM_MINUTES:10,STATE_KEY:'taskitator_break_state',
         core(){if(!globalThis.TaskitatorBreaks)throw new Error('Refresh Taskitator to load break scheduling.');return globalThis.TaskitatorBreaks;},
         settings(){try{return JSON.parse(localStorage.getItem(TaskitatorEngine.STORAGE_KEY_SETTINGS)||'{}');}catch{return {}; }},
-        zone(){const pinned=this.settings().break_timezone;if(pinned)return pinned;try{return Intl.DateTimeFormat().resolvedOptions().timeZone||'Asia/Riyadh';}catch{return 'Asia/Riyadh';}},
+        zone(){const pinned=this.settings().break_timezone;return pinned||'Asia/Riyadh';},// Phase 7.16: Riyadh time, never the device's own zone
         owner(){return window.TaskitatorAuth?.userId||null;},
         getDayStartHour(){return Math.max(0,Math.min(4,Number(this.settings().day_start_hour)||0));},
         state(){try{const s=JSON.parse(localStorage.getItem(this.STATE_KEY)||'null');return s&&s.view&&s.owner===this.owner()?s:null;}catch{return null;}},
@@ -808,13 +808,21 @@ const TaskitatorEngine = {
             catch(error){if(error.status)this._pendingReserved=null;throw error;}
         },
         // A retried start (lost response) reuses its request ID, so the server never starts two breaks.
-        async startFlexible(mode,minutes=null){
-            const key=mode+':'+minutes;
+        async startFlexible(mode,minutes=null,auto=false){
+            const key=mode+':'+minutes+':'+auto;
             if(this._pendingStart?.key!==key)this._pendingStart={key,id:'brk_'+crypto.randomUUID().replace(/-/g,'')};
-            try{const view=await this.request({action:'flex_start',mode,...(minutes===null?{}:{minutes}),operation_id:this._pendingStart.id});this._pendingStart=null;return view;}
+            try{const view=await this.request({action:'flex_start',mode,...(minutes===null?{}:{minutes}),...(auto?{auto:true}:{}),operation_id:this._pendingStart.id});this._pendingStart=null;return view;}
             catch(error){if(error.status)this._pendingStart=null;throw error;}
         },
-        endFlexible(id){return this.request({action:'flex_end',break_id:id});},
+        endFlexible(id,timerEnd=false){return this.request({action:'flex_end',break_id:id,...(timerEnd?{timer_end:true}:{})});},
+        // Phase 7.16: the longest Flexible break that fits before the next blocked period, worked out from the last server
+        // answer (no extra request). An emergency bypass leaves `blocked` empty. The server re-checks when the break starts.
+        flexCap(length){
+            const f=this.current()?.flexible,now=this.serverNow(),next=(f?.blocked||[]).filter(t=>t.start_at>now).map(t=>t.start_at).sort((a,b)=>a-b)[0];
+            if(next===undefined)return {minutes:length,capped:false,next_at:null,max:null};
+            const max=Math.floor((next-now)/60000);
+            return length>max?{minutes:max,capped:true,next_at:next,max}:{minutes:length,capped:false,next_at:next,max};
+        },
         saveStrict(config,revision){return this.request({action:'strict_save',config,revision});},
         getLogicalDayBounds(dayStartHour=null){
             const v=this.current();
@@ -894,11 +902,11 @@ const TaskitatorEngine = {
 
         getCycleIdentifier(date, weekendEndDay) {
             const resetDay = (weekendEndDay + 1) % 7;
-            const d = new Date(date);
-            const day = d.getDay();
-            const diff = (day < resetDay) ? (7 - resetDay + day) : (day - resetDay);
-            d.setDate(d.getDate() - diff);
-            return `${d.getFullYear()}-W${Math.ceil((d.getDate() + (6 - d.getDay())) / 7)}-start-${d.toISOString().split('T')[0]}`;
+            // Phase 7.16: the week starts on a Riyadh calendar day, not the device's day or the UTC date.
+            const T = window.TaskitatorTime, p = T.parts(date);
+            const diff = (p.weekday < resetDay) ? (7 - resetDay + p.weekday) : (p.weekday - resetDay);
+            const start = T.shift(p.date, -diff), startDow = new Date(start + 'T00:00:00Z').getUTCDay();
+            return `${start.slice(0, 4)}-W${Math.ceil((Number(start.slice(8, 10)) + (6 - startDow)) / 7)}-start-${start}`;
         },
 
         isBypassActive() {
@@ -1301,6 +1309,28 @@ window.TaskitatorEngine = TaskitatorEngine;
             return `<div class="strict-plan">${rows || '<p class="setting-hint strict-empty">No breaks — this day gets zero breaks.</p>'}
                 ${disabled || list.length >= 3 ? '' : `<button type="button" class="icon-btn btn-sm" data-add="${path}">+ Add break</button>`}</div>`;
         },
+        // Phase 7.16: Blocked periods. Rows of weekdays, each with its own clock blocks. A weekday belongs to one row only.
+        blockedHtml(d, locked) {
+            const rows = d.blocked?.rows || [], used = new Set(rows.flatMap(r => r.days));
+            const html = rows.map((row, ri) => {
+                const chips = DAYS.map((name, i) => {
+                    const mine = row.days.includes(i), taken = !mine && used.has(i);
+                    return `<label class="blocked-day ${taken ? 'is-taken' : ''}" title="${taken ? esc(name) + ' is in another row' : esc(name)}"><input type="checkbox" data-bday="${ri}" data-bd="${i}" ${mine ? 'checked' : ''} ${locked || taken ? 'disabled' : ''}><span>${esc(name.slice(0, 3))}</span></label>`;
+                }).join('');
+                const blocks = row.blocks.map((b, bi) => `<div class="strict-break-row blocked-time">
+                    <input type="time" aria-label="Blocked from" data-bpath="${ri}" data-bindex="${bi}" data-bfield="start" value="${esc(b.start)}" ${locked ? 'disabled' : ''}>
+                    <span>to</span>
+                    <input type="time" aria-label="Blocked until" data-bpath="${ri}" data-bindex="${bi}" data-bfield="end" value="${esc(b.end)}" ${locked ? 'disabled' : ''}>
+                    ${locked ? '' : `<button type="button" class="del-break-row-btn" aria-label="Remove blocked period" data-bremove-block="${ri}" data-bindex="${bi}">&times;</button>`}</div>`).join('');
+                return `<div class="blocked-row"><div class="blocked-days" role="group" aria-label="Weekdays for this row">${chips}</div>${blocks}
+                    <div class="blocked-row-actions">${locked || row.blocks.length >= 8 ? '' : `<button type="button" class="icon-btn btn-sm" data-badd-block="${ri}">+ Add period</button>`}
+                    ${locked ? '' : `<button type="button" class="icon-btn btn-sm" data-bremove-row="${ri}">Remove row</button>`}</div></div>`;
+            }).join('');
+            return `<div class="form-group strict-blocked"><span class="setting-label">Blocked periods</span>
+                <p class="setting-hint">A Flexible break can’t start inside a blocked period, and one that would run into it is shortened to end when it begins. Scheduled and reserved breaks and emergency bypass are not affected. Each period is up to 3 hours, with 30 minutes between periods and 12 hours a day at most. Days without a row have no blocked period.</p>
+                ${html || '<p class="setting-hint strict-empty">No blocked periods.</p>'}
+                ${locked || used.size >= 7 ? '' : '<button type="button" class="icon-btn btn-sm" data-badd-row="1">+ Add row</button>'}</div>`;
+        },
         render() {
             if (!this.card) return;
             const s = this.view?.strict;
@@ -1357,6 +1387,7 @@ window.TaskitatorEngine = TaskitatorEngine;
                     <div class="form-group"><span class="setting-label">Default plan</span>${this.plan(d.scheduled.default, 'default', schedLocked)}</div>
                     <div class="form-group"><span class="setting-label">Weekdays</span><div class="strict-days">${days}</div></div>
                 </div>` : ''}
+                ${this.blockedHtml(d, locked)}
                 <div class="strict-actions"><button type="button" class="icon-btn btn-md btn-solid-primary btn-primary" id="strictSaveBtn" ${this.busy || !this.dirty || locked ? 'disabled' : ''}>Save break settings</button>
                 ${this.dirty ? '<button type="button" class="icon-btn btn-md" id="strictResetBtn">Discard changes</button>' : ''}</div>
                 <p class="setting-hint strict-feedback ${this.tone}" role="status">${esc(this.message)}</p>`;
@@ -1372,12 +1403,18 @@ window.TaskitatorEngine = TaskitatorEngine;
             // The minimum can never be longer than the maximum; it caps at the maximum.
             if (t.id === 'strictAllowance') return this.change(() => { d.allowance = Number(t.value); d.flexible.minimum = Math.min(d.flexible.minimum, d.allowance); });
             if (t.id === 'strictDeadline') return this.change(() => { d.scheduled.deadline_minutes = Number(t.value); });
+            if (t.dataset.bday !== undefined) return this.change(() => { const row = (d.blocked.rows)[+t.dataset.bday], i = +t.dataset.bd; row.days = t.checked ? [...row.days, i].sort((a, b) => a - b) : row.days.filter(x => x !== i); });
+            if (t.dataset.bpath !== undefined) { d.blocked.rows[+t.dataset.bpath].blocks[+t.dataset.bindex][t.dataset.bfield] = t.value; this.dirty = true; const b = document.getElementById('strictSaveBtn'); if (b) b.disabled = this.busy; return; }
             if (t.dataset.day) return this.change(() => { const day = d.scheduled.days[t.dataset.day]; day.mode = t.value; if (t.value !== 'custom') day.breaks = []; });
             if (t.dataset.path) { this.list(t.dataset.path)[+t.dataset.index][t.dataset.field] = t.value; this.dirty = true; const b = document.getElementById('strictSaveBtn'); if (b) b.disabled = this.busy; }
         },
         async onClick(e) {
             const t = e.target.closest('button');
             if (!t) return;
+            if (t.dataset.baddRow) return this.change(() => { (this.draft.blocked ||= { rows: [] }).rows.push({ days: [], blocks: [{ start: '', end: '' }] }); });
+            if (t.dataset.baddBlock !== undefined) return this.change(() => this.draft.blocked.rows[+t.dataset.baddBlock].blocks.push({ start: '', end: '' }));
+            if (t.dataset.bremoveBlock !== undefined) return this.change(() => { const row = this.draft.blocked.rows[+t.dataset.bremoveBlock]; row.blocks.splice(+t.dataset.bindex, 1); if (!row.blocks.length) this.draft.blocked.rows.splice(+t.dataset.bremoveBlock, 1); });
+            if (t.dataset.bremoveRow !== undefined) return this.change(() => this.draft.blocked.rows.splice(+t.dataset.bremoveRow, 1));
             if (t.dataset.add) return this.change(() => this.list(t.dataset.add).push({ start: '', end: '' }));
             if (t.dataset.remove) return this.change(() => this.list(t.dataset.remove).splice(+t.dataset.index, 1));
             if (t.id === 'strictResetBtn') { this.dirty = false; this.message = ''; return this.load(); }
@@ -1389,6 +1426,8 @@ window.TaskitatorEngine = TaskitatorEngine;
             const clean = clone(this.draft), strip = list => list.filter(b => b.start || b.end);
             clean.scheduled.default = strip(clean.scheduled.default);
             for (const day of Object.values(clean.scheduled.days)) day.breaks = strip(day.breaks);
+            // Phase 7.16: drop empty blocked periods and rows left with none.
+            clean.blocked = { rows: (clean.blocked?.rows || []).map(r => ({ days: r.days, blocks: strip(r.blocks) })).filter(r => r.blocks.length) };
             if (tight(clean) && window.TaskitatorConfirm) {
                 const ok = await window.TaskitatorConfirm({ title: 'Very few Flexible breaks', confirmLabel: 'Save anyway',
                     message: `${tightText(clean)} Flexible Strict Mode also needs ${clean.flexible.minimum} minutes between breaks.` });
