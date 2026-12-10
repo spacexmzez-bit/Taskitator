@@ -1,7 +1,8 @@
 (() => {
  'use strict';
  // Phase 7.13: `sessions` is the total number of study sessions; `every` is how many sessions come before each large break.
- const defaults={work:25,rest:5,large:35,sessions:4,every:4,sound:true,vibration:true,awake:false};
+ // Phase 7.16: `autoBreak` starts a real Flexible break (same length as the large break) when a large break begins.
+ const defaults={work:25,rest:5,large:35,sessions:4,every:4,sound:true,vibration:true,awake:false,autoBreak:false};
  const LIMITS={work:120,sessions:16,every:6};
  const fresh=()=>({config:{...defaults},phase:'work',session:1,running:false,left:1500000,target:null,done:false});
  const whole=(v,min,max)=>Number.isInteger(v)&&v>=min&&v<=max;
@@ -28,9 +29,10 @@
   }if(s.running)s.left=Math.max(0,s.target-now);return {state:s,event,endedAt};
  }
  window.TaskitatorPomodoro={advance,fresh,valid,check};
+ let autoBusy=false,autoBox=null;
  let key=null,tag,panel,surface,display,counter,phaseLabel,setup,restart,pause,end,message,pip=null,audio=null,wake=null,wakePending=false,busy=false;
  const user=()=>window.Clerk?.user?.id||window.TaskitatorAuth?.account?.user||null;
- const read=()=>{try{const s=JSON.parse(localStorage.getItem(key));if(s?.config){s.config.large??=defaults.large;s.config.every??=Math.min(defaults.every,s.config.sessions||defaults.every);}return valid(s)?s:fresh();}catch{return fresh();}};
+ const read=()=>{try{const s=JSON.parse(localStorage.getItem(key));if(s?.config){s.config.large??=defaults.large;s.config.every??=Math.min(defaults.every,s.config.sessions||defaults.every);s.config.autoBreak??=false;}return valid(s)?s:fresh();}catch{return fresh();}};
  const ask=(title,message,confirmLabel)=>typeof window.TaskitatorConfirm==='function'?window.TaskitatorConfirm({title,message,confirmLabel,cancelLabel:'Keep going',tone:'danger'}):Promise.resolve(window.confirm(title+'\n\n'+message));
  const el=(t,text,p)=>{const n=document.createElement(t);if(text!==undefined)n.textContent=text;p?.append(n);return n;};
  function save(s){localStorage.setItem(key,JSON.stringify(s));}
@@ -38,6 +40,7 @@
  function unlockAudio(){try{audio ||=new(window.AudioContext||window.webkitAudioContext)();void audio.resume();}catch{}}
  function volume(){try{const r=localStorage.getItem('taskitator_pomodoro_volume'),v=r===null?NaN:Number(r);return Number.isFinite(v)&&v>=0&&v<=100?v/100:.8;}catch{return .8;}}
  function notify(event,s){if(s.config.sound&&volume()>0&&audio?.state==='running'){try{const amp=Math.min(.9,.15*volume()*5);const count=event==='complete'?3:event==='work'?2:1;for(let i=0;i<count;i++){const o=audio.createOscillator(),g=audio.createGain(),at=audio.currentTime+i*.3;o.frequency.value=event==='break'?880:587;o.connect(g);g.connect(audio.destination);g.gain.setValueAtTime(amp,at);g.gain.exponentialRampToValueAtTime(.001,at+.2);o.start(at);o.stop(at+.22);}}catch{}}
+  try{window.TaskitatorNotifications?.pomodoro(event==='complete'?'complete':s.phase,s);}catch{}
   if(s.config.vibration)try{navigator.vibrate?.(event==='complete'?[350,150,350,150,700]:event==='work'?[200,100,200]:[80,80,80]);}catch{}
  }
  async function screen(s){const wanted=s.config.awake&&s.running&&!document.hidden;
@@ -49,10 +52,48 @@
   const active=Boolean(s.target)&&!s.done,clock=`${Math.floor(sec/60).toString().padStart(2,'0')}:${(sec%60).toString().padStart(2,'0')}`;
   panel.classList.toggle('timer-paused',active&&!s.running);if(active)tag.textContent=clock;else if(!tag.querySelector('svg')){const ic=window.TaskitatorIcons?.node('timer');tag.textContent=ic?'':'\u23F1';if(ic)tag.append(ic);}tag.classList.toggle('timer-active',active);tag.title=active?text:'Focus timer';display.textContent=clock;phaseLabel.textContent=s.done?'Complete':s.phase==='large'?'Large break':s.phase==='work'?'Study':'Break';counter.textContent=`${s.done?s.config.sessions:s.session-(s.phase==='work'?1:0)} / ${s.config.sessions} sessions completed`;
   if(!active)setup.open=true;else if(!panel.open)setup.open=false;
+  if(autoBox){const strict=strictOn();autoBox.input.checked=Boolean(s.config.autoBreak);autoBox.input.disabled=strict||(active&&s.config.autoBreak);autoBox.hint.textContent=strict?'Off while a strict break mode is on.':(active&&s.config.autoBreak)?'On until you end this timer.':'';}
   setup.querySelector('summary').textContent=active?'Restart':'Timer settings';restart.textContent=active?'Restart timer':'Start timer';pause.hidden=!active;end.hidden=!active;pause.textContent=s.running?'Pause':'Resume';if(pip&&!pip.closed)pip.document.body.textContent=text;void screen(s);
  }
- async function tick(){if(busy||!key)return;busy=true;try{await exclusive(()=>{const s=read(),a=advance(s,Date.now());if(a.event){save(s);if(Date.now()-a.endedAt<5000)notify(a.event,s);}render(s);});}catch{if(message)message.textContent="Couldn't save the timer. Your browser may be blocking storage.";}finally{busy=false;}}
- async function action(fn){unlockAudio();await exclusive(()=>{const s=advance(read(),Date.now()).state;fn(s);save(s);render(s);});}
+ // Phase 7.16: automatic breaks. The auto break is a normal Flexible break, so it uses the daily allowance, follows blocked periods, and never runs under a strict break mode.
+ const breaks=()=>window.TaskitatorEngine?.BreakEngine||null;
+ const strictOn=()=>{const st=breaks()?.current?.()?.strict?.effective_today;return Boolean(st?.flexible?.enabled||st?.scheduled?.enabled);};
+ const activeTimer=s=>Boolean(s.target)&&!s.done;
+ // The auto break ends with its large break; forget it once the timer has moved on.
+ function norm(s){if(s.autoBreak&&s.phase!=='large')delete s.autoBreak;if(s.pendingAuto&&s.phase!=='large')delete s.pendingAuto;return s;}
+ // Called when the timer ends or restarts early: end the auto break now, so only the minutes already used are charged. Resolves true when the timer may go on.
+ async function releaseAuto(){const cur=read();if(!cur.autoBreak)return true;const eng=breaks();
+  try{await eng.endFlexible(cur.autoBreak.id,true);}catch(e){if(e?.status!==409){if(message)message.textContent="Couldn't end your break, so the timer was not ended. Check your connection and try again.";return false;}}
+  return true;}
+ async function autoStart(){if(autoBusy)return;autoBusy=true;try{
+  let ok=null,why='',note='';
+  try{
+   const first=read();if(!first.pendingAuto)return;
+   const eng=breaks();if(!eng?.startFlexible)throw Error('Breaks are unavailable right now.');
+   let view=eng.current?.();if(!view){await eng.refresh();view=eng.current?.();}
+   if(strictOn())throw Error('Automatic breaks are off while a strict break mode is on.');
+   const cap=eng.flexCap(first.config.large),min=view?.flexible?.minimum||10;
+   if(cap.capped&&cap.max<min)throw Error('A blocked period starts in '+cap.max+' minutes, which is less than the '+min+'-minute minimum for a break.');
+   const minutes=cap.minutes;
+   const out=await eng.startFlexible('custom',minutes,true);
+   ok={id:out?.flexible?.active?.id,minutes};if(cap.capped)note='Your large break was shortened to '+minutes+' minutes because a blocked period starts then.';
+  }catch(e){
+   // A start that landed but whose answer was lost: adopt the running auto break instead of failing.
+   const live=breaks()?.current?.()?.flexible?.active;if(live?.auto)ok={id:live.id,minutes:Math.max(1,Math.round((live.ends_at-Date.now())/60000))};else why=e?.message||'The break could not be started.';
+  }
+  if(!read().pendingAuto)return;
+  await action(s=>{if(!s.pendingAuto)return;delete s.pendingAuto;
+   if(ok){s.autoBreak={id:ok.id,minutes:ok.minutes};s.running=true;s.left=ok.minutes*60000;s.target=Date.now()+ok.minutes*60000;}});
+  const msg=ok?note:why+' Your large break is paused. Press Resume to run it as a plain timer break.';
+  if(msg){if(message)message.textContent=msg;window.TaskitatorNotify?.(msg,ok?'warning':'error');}
+ }finally{autoBusy=false;}}
+ async function tick(){if(busy||!key)return;busy=true;let startAuto=false;try{await exclusive(()=>{const s=read(),a=advance(s,Date.now());
+   // Phase 7.16: the large break starts only after the server has accepted the auto break; until then the timer waits, paused.
+   if(a.event==='work'&&s.phase==='large'&&s.config.autoBreak&&s.running&&Date.now()-a.endedAt<5000){s.running=false;s.left=s.config.large*60000;s.pendingAuto=true;}
+   norm(s);if(s.pendingAuto)startAuto=true;
+   if(a.event){save(s);if(Date.now()-a.endedAt<5000)notify(a.event,s);}render(s);});}catch{if(message)message.textContent="Couldn't save the timer. Your browser may be blocking storage.";}finally{busy=false;}
+  if(startAuto)void autoStart();}
+ async function action(fn){unlockAudio();await exclusive(()=>{const s=norm(advance(read(),Date.now()).state);fn(s);save(s);render(s);});}
  function mount(){const id=user(),next=id?'taskitator_focus_v1:'+id:null;if(next===key)return;key=next;tag?.remove();panel?.remove();tag=null;if(wake){void wake.release();wake=null;}pip?.close();pip=null;if(!key)return;
   tag=el('button','⏱ Focus timer',document.body);tag.type='button';tag.id='focusTimerTag';tag.className='icon-btn';tag.setAttribute('aria-label','Open focus timer');
   panel=el('dialog',undefined,document.body);panel.id='focusTimerPanel';panel.setAttribute('aria-labelledby','focusTimerHeading');surface=el('div',undefined,panel);surface.id='focusTimerSurface';const heading=el('h2','Focus timer',surface);heading.id='focusTimerHeading';phaseLabel=el('p','',surface);phaseLabel.className='focus-timer-phase';display=el('p','',surface);display.className='focus-timer-display';counter=el('p','',surface);counter.className='focus-timer-counter';message=el('p','',surface);message.className='focus-timer-status';message.setAttribute('role','status');
@@ -63,19 +104,26 @@
   stepper('sessions','Total sessions',LIMITS.sessions);stepper('every','Large break every N sessions',LIMITS.every);
   const options=el('div',undefined,setup);options.className='focus-timer-options';
   for(const [name,label]of [['sound','Sound'],['vibration','Vibration'],['awake','Keep screen awake']]){const l=el('label',label,options),n=el('input',undefined,l);n.type='checkbox';n.checked=read().config[name];n.addEventListener('change',()=>action(s=>s.config[name]=n.checked));}
+  // Phase 7.16: start a real break automatically at large breaks. Once on, it stays on until the timer is ended.
+  {const l=el('label','Start a break automatically at large breaks',options),n=el('input',undefined,l);n.type='checkbox';n.checked=read().config.autoBreak;const hint=el('small','',options);hint.className='focus-timer-hint';autoBox={input:n,hint};
+   n.addEventListener('change',()=>action(s=>{if(!n.checked&&activeTimer(s)&&s.config.autoBreak){n.checked=true;throw Error('Automatic breaks stay on until you end this timer.');}if(n.checked&&strictOn()){n.checked=false;throw Error('Automatic breaks are off while a strict break mode is on.');}s.config.autoBreak=n.checked;}).catch(e=>{if(message)message.textContent=e.message;}));}
+  // Phase 7.16.1: system notifications (permission needs a click).
+  {const N=window.TaskitatorNotifications;if(N?.supported()){const l=el('label','Notifications (focus and break alerts)',options),n=el('input',undefined,l);n.type='checkbox';n.checked=N.permission()==='granted'&&N.settings().pomodoro;
+   n.addEventListener('change',async()=>{if(n.checked){const p=await N.request();if(p!=='granted'){n.checked=false;if(message)message.textContent='Notifications are blocked in your browser settings.';return;}}N.save({pomodoro:n.checked,breaks:n.checked});});}}
   const vol=el('label','Volume',options);vol.className='focus-timer-volume';const volIn=el('input',undefined,vol);volIn.type='range';volIn.min=0;volIn.max=100;volIn.step=5;volIn.value=Math.round(volume()*100);volIn.setAttribute('aria-label','Timer sound volume');volIn.addEventListener('input',()=>{try{localStorage.setItem('taskitator_pomodoro_volume',volIn.value);}catch{}});volIn.addEventListener('change',()=>{unlockAudio();notify('break',{config:{sound:true,vibration:false}});});
   const actions=el('div',undefined,surface);actions.className='focus-timer-actions';
   function button(label,fn,parent=actions){const b=el('button',label,parent);b.type='button';b.className='icon-btn';b.addEventListener('click',()=>Promise.resolve(fn()).catch(e=>message.textContent=e.message));return b;}
-  restart=button('Start timer',async()=>{const current=read();if(current.target&&!current.done&&!(await ask('Restart the timer?','Your progress in this round will be lost.','Restart')))return;return action(s=>{const c={...s.config};for(const [name,n]of Object.entries(inputs)){c[name]=n.value.trim()===''?NaN:Number(n.value);}const bad=check(c);if(bad)throw Error(bad);Object.assign(s,fresh(),{config:c,running:true,left:c.work*60000,target:Date.now()+c.work*60000});setup.open=false;});},setup);restart.classList.add('focus-timer-start');
+  window.addEventListener('taskitator-pomodoro-pause',()=>{if(read().running)pause.click();});
+  restart=button('Start timer',async()=>{const current=read();if(current.target&&!current.done&&!(await ask('Restart the timer?','Your progress in this round will be lost.','Restart')))return;if(!(await releaseAuto()))return;return action(s=>{delete s.autoBreak;delete s.pendingAuto;const c={...s.config};for(const [name,n]of Object.entries(inputs)){c[name]=n.value.trim()===''?NaN:Number(n.value);}const bad=check(c);if(bad)throw Error(bad);Object.assign(s,fresh(),{config:c,running:true,left:c.work*60000,target:Date.now()+c.work*60000});setup.open=false;});},setup);restart.classList.add('focus-timer-start');
   const fullscreen=button('⛶ Full screen',async()=>{
    if(!surface.requestFullscreen)throw Error('Full screen is unavailable in this browser.');
    await surface.requestFullscreen();
    if(window.matchMedia('(max-width: 767px)').matches && window.screen.orientation?.lock)try{await window.screen.orientation.lock('landscape');}catch{}
   });fullscreen.classList.add('focus-fullscreen-enter');
   const exit=button('✕',async()=>{if(document.fullscreenElement===surface)await document.exitFullscreen();});exit.classList.add('focus-fullscreen-exit');exit.setAttribute('aria-label','Exit full screen');
-  pause=button('Pause',()=>action(s=>{if(s.done)return;s.left=s.running?Math.max(0,s.target-Date.now()):s.left;s.running=!s.running;if(s.running)s.target=Date.now()+s.left;}));
+  pause=button('Pause',()=>action(s=>{if(s.done||s.pendingAuto)return;s.left=s.running?Math.max(0,s.target-Date.now()):s.left;s.running=!s.running;if(s.running)s.target=Date.now()+s.left;}));
   pause.classList.add('focus-fullscreen-pause');
-  end=button('End timer',async()=>{if(!(await ask('End the timer now?',"It isn't finished yet. Your progress in this round will be lost.",'End timer')))return;return action(s=>{const c=s.config;Object.assign(s,fresh(),{config:c,left:c.work*60000});});});
+  end=button('End timer',async()=>{if(!(await ask('End the timer now?',"It isn't finished yet. Your progress in this round will be lost.",'End timer')))return;if(!(await releaseAuto()))return;return action(s=>{delete s.autoBreak;delete s.pendingAuto;const c=s.config;Object.assign(s,fresh(),{config:c,left:c.work*60000});});});
   end.classList.add('focus-fullscreen-end');
   if(document.getElementById('distractionDumpModal'))button('💡 Scratchpad',()=>{panel.close();window.dispatchEvent(new Event('taskitator-timer-scratchpad'));});
   if(window.documentPictureInPicture)button('Floating timer',async()=>{pip=await window.documentPictureInPicture.requestWindow({width:300,height:100});pip.document.body.style.cssText='font:22px system-ui;background:#102038;color:white;padding:16px';render(read());});
