@@ -405,7 +405,7 @@ test('race bar wiring: Today only, Animations switch (off in Reduced/Static), mi
     assert.match(ui, /motionAllowed\?\.\('race'\) === true/);
     assert.match(ui, /window\.TaskitatorShell\?\.current\?\.\(\) === 'tasks' && window\.TaskitatorShell\?\.key\?\.\(\) !== 'general'/);
     assert.match(ui, /list\.after\(dock\)/);
-    assert.match(ui, /POLL_MS = 60000, AFTER_SYNC_MS = 5000/);
+    assert.match(ui, /POLL_MS = 90000, AFTER_SYNC_MS = 5000/); // Phase 7.16.2
     assert.match(ui, /'\/friends\/challenges\/live'/);
     assert.match(read('style.css'), /\.race-fab\{position:fixed;bottom:24px;inset-inline-start:24px;/);
     assert.match(read('index.html'), /src="race-ui\.js\?v=race-1"><\/script>\n<script type="text\/taskitator-script" src="friends-ui\.js\?v=fr-v\d">/);
@@ -414,7 +414,7 @@ test('race bar wiring: Today only, Animations switch (off in Reduced/Static), mi
     assert.match(read('theme-boot.js'), /const DECORATIVE = \['particles', 'clouds', 'bird', 'parallax', 'bubbles', 'wipe', 'race'\];/);
     const sw = read('sw.js');
     assert.match(sw, /'\.\/race-ui\.js', '\.\/collab-archive\.js'/);
-    assert.match(sw, /CACHE_NAME = 'taskitator-phase4-v93'/);
+    assert.match(sw, /CACHE_NAME = 'taskitator-phase4-v94'/);
 });
 
 test('Arabic: the most specific pattern wins; new strings translate', () => {

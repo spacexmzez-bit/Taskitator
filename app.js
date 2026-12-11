@@ -1727,6 +1727,8 @@ window.TaskitatorApp = (() => {
         if (!dot) return;
         // Offline outranks every other state: grey means "saved here, not reachable".
         if (window.TaskitatorOffline?.active) state = 'offline';
+        // Phase 7.16.2: idle (purple) replaces "synced" while no server work runs.
+        else if (state === 'synced' && window.TaskitatorIdle?.paused()) state = 'idle';
         const prev = dot.dataset.state;
         dot.className = `sync-dot ${state}`;
         dot.dataset.state = state;
@@ -1736,10 +1738,13 @@ window.TaskitatorApp = (() => {
         else if (state === 'pending') dot.title = 'Sync Status: Not synced / Pending';
         else if (state === 'error') dot.title = 'Sync Status: Sync Failed';
         else if (state === 'offline') dot.title = 'Sync Status: Offline. Changes are saved on this device';
+        else if (state === 'idle') dot.title = 'Sync Status: Idle. Syncs when you use Taskitator again';
         else dot.title = 'Sync Status: Not synced / Pending';
         const button = document.getElementById('syncStatusButton');
         if (button) { button.title = dot.title + ' · Open sync details'; button.setAttribute('aria-label', dot.title + '. Open sync details'); }
     }
+
+    window.TaskitatorSyncDot = updateSyncDot;
 
     // Auto-sync countdown under the dot: digits + "s" only, hidden when idle.
     let countdownTimer = null;
@@ -2401,12 +2406,24 @@ window.TaskitatorApp = (() => {
 
             this.updateStatusPill();
             setInterval(() => { this.updateStatusPill(); this.tick(); }, 1000);
-            setInterval(() => { if (document.visibilityState !== 'hidden') this.refresh(); }, 60000);
+            // Phase 7.16.2: dynamic break polling (see polling.js). Paused while idle or hidden; the wake event refreshes.
+            const poll = () => {
+                clearTimeout(this.pollTimer);
+                const engine = this.engine(), view = engine?.current?.();
+                const wait = window.TaskitatorPolling ? window.TaskitatorPolling.breakDelay(view, engine?.serverNow?.() ?? Date.now()) : 60000;
+                this.pollTimer = setTimeout(async () => {
+                    if (document.visibilityState !== 'hidden' && !window.TaskitatorIdle?.paused()) await this.refresh(true);
+                    poll();
+                }, wait);
+            };
+            poll();
+            window.addEventListener('taskitator-breaks-changed', () => poll());
+            window.addEventListener('taskitator-wake', () => { this.refresh(true); });
             window.addEventListener('taskitator-breaks-changed', () => { this.updateStatusPill(); if (this.modal.classList.contains('open')) this.renderModal(); });
             window.addEventListener('storage', event => {
                 if (['taskitator_daily_breaks', 'taskitator_break_state'].includes(event.key)) { this.updateStatusPill(); if (this.modal.classList.contains('open')) this.renderModal(); }
             });
-            document.addEventListener('visibilitychange', () => { this.updateStatusPill(); if (document.visibilityState === 'visible') this.refresh(); });
+            document.addEventListener('visibilitychange', () => { this.updateStatusPill(); if (document.visibilityState === 'visible' && !window.TaskitatorIdle?.paused()) this.refresh(); });
             setTimeout(() => this.refresh(), 1500);
         },
 

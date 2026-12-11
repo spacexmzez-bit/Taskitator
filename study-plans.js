@@ -731,7 +731,7 @@ async function start() {
 const refresh = () => { if (!busy && !anyDirty()) { load(); access().then(render); } };
 window.addEventListener('focus', () => { if (visible) refresh(); sweepBonus(); });
 window.addEventListener('taskitator-page-load-synced', () => setTimeout(sweepBonus, 600));
-setTimeout(sweepBonus, 4000); setInterval(sweepBonus, 300000);
+setTimeout(sweepBonus, 4000); setInterval(() => { if (!window.TaskitatorIdle?.paused()) sweepBonus(); }, 300000);
 $('plansAddBtn')?.addEventListener('click', () => { if (pageTab !== 'plans') { pageTab = 'plans'; render(); } openCreate({}); });
 $('plansImportBtn')?.addEventListener('click', () => pickImport());
 

@@ -1,6 +1,6 @@
 // File: sw.js
 // Taskitator Service Worker
-const CACHE_NAME = 'taskitator-phase4-v93';
+const CACHE_NAME = 'taskitator-phase4-v94';
 
 self.addEventListener('message', event => {
     if (event.data?.type === 'TASKITATOR_SECURITY_VERSION') {
@@ -79,6 +79,7 @@ const STATIC_ASSETS = [
     './theme-boot.js',
     './i18n.js',
     './riyadh-time.js',
+    './polling.js',
     './notifications.js',
     './locales/ar.js',
     './locales/clerk-ar.js',
@@ -234,9 +235,25 @@ self.addEventListener('notificationclick', event => {
     const action = event.action || '', data = event.notification.data || {};
     event.waitUntil((async () => {
         const list = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-        const client = list[0] || await self.clients.openWindow('./index.html');
-        if (!client) return;
-        try { await client.focus?.(); } catch (e) { /* not focusable */ }
-        if (action) setTimeout(() => client.postMessage({ type: 'taskitator-notify-action', action, data }), list[0] ? 0 : 2500);
+        if (list[0]) {
+            try { await list[0].focus?.(); } catch (e) { /* not focusable */ }
+            if (action) list[0].postMessage({ type: 'taskitator-notify-action', action, data });
+            return;
+        }
+        // Phase 7.16.2: no open page. The action rides in the URL and the page runs it once it has signed in.
+        const q = action ? '?notify_action=' + encodeURIComponent(action) + (data.id ? '&notify_id=' + encodeURIComponent(data.id) : '') : '';
+        await self.clients.openWindow('./index.html' + q);
     })());
+});
+
+// Phase 7.16.2: background notifications (Pro). The Worker sends an encrypted payload; this shows it even with no page open.
+self.addEventListener('push', event => {
+    let m = {};
+    try { m = event.data ? event.data.json() : {}; } catch (e) { m = {}; }
+    const title = typeof m.title === 'string' && m.title ? m.title : 'Taskitator';
+    event.waitUntil(self.registration.showNotification(title, {
+        body: typeof m.body === 'string' ? m.body : '', tag: m.tag || 'taskitator', renotify: true,
+        icon: './icon/icon-192.png', badge: './icon/icon-192.png',
+        actions: Array.isArray(m.actions) ? m.actions.slice(0, 2) : [], data: m.data || {}
+    }));
 });

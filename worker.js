@@ -13,6 +13,7 @@ import './points.js';
 // Combines: recurrence-core, break-core, auth, ai-models, verification,
 // deletion, vault, ai-gateway, and worker router.
 // ============================================================================
+import { PushService } from './push-backend.js'; // Phase 7.16.2
 import { ProGateway, TaskProtection, liveAccount, POLICY, planOf, periods, entitlementFor, clientOf, refreshKeyo, LargeBodies, hostedGlobalKey, hostedGlobalAdd } from './pro-backend.js';
 import { BreakSystems } from './break-systems.js';
 import { FriendsService } from './friends-backend.js';
@@ -1919,6 +1920,7 @@ export class TaskitatorSync {
         this.friends = new FriendsService(this); // Phase 7.0
         this.collab = new CollabService(this, this.friends); // Phase 7.5
         this.breaks = new BreakSystems(this);
+        this.push = new PushService(this); // Phase 7.16.2
     }
 
     async readTaskSnapshot(store, accountId) {
@@ -2038,13 +2040,30 @@ export class TaskitatorSync {
         await this.ensureAlarm();
     }
 
+    // Phase 7.16.2: one alarm serves both cleanup (alarm:cleanup-at) and push jobs; it is set to whichever is earlier.
     async ensureAlarm(delay = 3600000) {
         if (!this.storage.getAlarm) return;
-        const at = Date.now() + delay, existing = await this.storage.getAlarm();
+        const at = Date.now() + delay, planned = await this.storage.get('alarm:cleanup-at');
+        if (!planned || planned > at) await this.storage.put('alarm:cleanup-at', at);
+        await this.alarmAt(at);
+    }
+    async alarmAt(at) {
+        if (!this.storage.getAlarm) return;
+        const existing = await this.storage.getAlarm();
         if (!existing || existing > at) await this.storage.setAlarm(at);
     }
 
     async alarm() {
+        const now = Date.now();
+        let pushNext = null, pushed = 0;
+        try { ({ next: pushNext, sent: pushed } = await this.push.run(now)); } catch { pushNext = now + 60000; }
+        let cleanupAt = await this.storage.get('alarm:cleanup-at');
+        // A wake-up that only delivered alerts skips the cleanup until it is due; any other wake-up runs it as before.
+        if (!pushed || !cleanupAt || cleanupAt <= now + 1000) cleanupAt = await this.cleanup();
+        await this.storage.setAlarm(pushNext ? Math.min(cleanupAt, pushNext) : cleanupAt);
+    }
+
+    async cleanup() {
         await this.vault.cleanupLegacy();
         await this.deletion.run();
         const moreAuditCleanup=await this.pro.audits.cleanup();
@@ -2071,7 +2090,9 @@ export class TaskitatorSync {
         }
         const pending = await this.storage.list({prefix:'deletion-job:',limit:1});
         const cleanup = await this.storage.list({prefix:'vault-cleanup:',limit:1});
-        await this.storage.setAlarm(Date.now() + (pending.size || cleanup.size || moreAuditCleanup || moreUniverseCleanup ? 15000 : 3600000));
+        const next = Date.now() + (pending.size || cleanup.size || moreAuditCleanup || moreUniverseCleanup ? 15000 : 3600000);
+        await this.storage.put('alarm:cleanup-at', next);
+        return next;
     }
 
     async accountFor(identity) {
@@ -2146,6 +2167,14 @@ export class TaskitatorSync {
             await tx.put('identity:' + identity.userId, { user, display_name: user, user_id: identity.userId });
         });
         return json({ success: true, account: await this.accountFor(identity) });
+    }
+
+    // Phase 7.16.2: active Pro right now (an unknown, stale licence is refreshed once).
+    async isPro(owner) {
+        if (!owner || !this.pro) return false;
+        let plan = planOf(await entitlementFor(this.storage, owner, 'web'));
+        if (plan === 'unknown') { try { await this.pro.licenses?.resolve(owner); plan = planOf(await entitlementFor(this.storage, owner, 'web')); } catch { /* not Pro */ } }
+        return plan === 'pro';
     }
 
     // Devices allowed right now: 12 with active Pro, otherwise 3. An unknown (stale) licence is refreshed once.
@@ -2239,8 +2268,9 @@ export class TaskitatorSync {
             const pointsRoute = (method === 'GET' && path === '/points') || (method === 'POST' && path === '/points/require'); // Phase 7.0 / 7.2
             const friendsRoute = path === '/friends' || path.startsWith('/friends/'); // Phase 7.0
             const collabRoute = path.startsWith('/collab/'); // Phase 7.5
+            const notifyRoute = ['/notify/key', '/notify/subscribe', '/notify/unsubscribe', '/notify/pomodoro'].includes(path); // Phase 7.16.2
             if (!status && !pull && !push && !bridge && !me && !connect && !phoneAdmin &&
-                !proofStart && !proofPassword && !proofSignin && !proofStatus && !deletion && !deletionStatus && !keyRoute && !proRoute && !emergencyRoute && !universeRoute && !pointsRoute && !friendsRoute && !collabRoute && !sleepRoute && !breaksRoute && !studyManage && !studyRoute && !criteriaEdit) {
+                !proofStart && !proofPassword && !proofSignin && !proofStatus && !deletion && !deletionStatus && !keyRoute && !proRoute && !emergencyRoute && !universeRoute && !pointsRoute && !friendsRoute && !collabRoute && !notifyRoute && !sleepRoute && !breaksRoute && !studyManage && !studyRoute && !criteriaEdit) {
                 return json({ error: 'Endpoint not found. Password changes are managed through your account profile.' }, 404);
             }
             await this.rateLimit(request);
@@ -2424,7 +2454,18 @@ export class TaskitatorSync {
                     if (!account) throw new HTTPError(403, 'Connect your Taskitator account first.');
                     if (method === 'GET') return json(await this.breaks.state(identity.userId, url.searchParams.get('tz')));
                     if (method !== 'POST') throw new HTTPError(405, 'Method not allowed.');
-                    return json(await this.breaks.act(identity.userId, await readJson(request, 4096)));
+                    const view = await this.breaks.act(identity.userId, await readJson(request, 4096));
+                    try { await this.push.breaks(identity.userId, view); } catch { /* alerts are best effort */ }
+                    return json(view);
+                }
+                if (notifyRoute) {
+                    if (!account) throw new HTTPError(403, 'Connect your Taskitator account first.');
+                    if (path === '/notify/key') return json(this.push.info());
+                    if (method !== 'POST') throw new HTTPError(405, 'Method not allowed.');
+                    const body = await readJson(request, 8192);
+                    if (path === '/notify/subscribe') return json(await this.push.subscribe(identity.userId, body));
+                    if (path === '/notify/unsubscribe') return json(await this.push.unsubscribe(identity.userId, body));
+                    return json(await this.push.pomodoro(identity.userId, body));
                 }
                 if (emergencyRoute) {
                     if (!account) throw new HTTPError(403, 'Connect your Taskitator account on the login page first.');

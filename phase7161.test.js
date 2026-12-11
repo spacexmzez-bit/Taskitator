@@ -24,14 +24,14 @@ test('text shows an end time, never a fake live countdown', () => {
     assert.doesNotMatch(n, /setInterval/);
 });
 test('hooks: timer notify(), break view, wiring and caching', () => {
-    assert.match(ft, /TaskitatorNotifications\?\.pomodoro\(event==='complete'\?'complete':s\.phase,s\)/);
+    assert.match(ft, /TaskitatorNotifications\?\.pomodoro\(a\.event==='complete'\?'complete':s\.phase,s\)/);
     assert.match(ft, /taskitator-pomodoro-pause/);
     assert.match(n, /taskitator-breaks-changed/);
     assert.match(sw, /'\.\/notifications\.js'/);
     assert.match(sw, /notificationclick/);
     for (const f of ['index.html', 'settings.html']) assert.match(read(f), /src="notifications\.js"/);
 });
-test('stop break: offered only once the server allows ending, and goes through the engine', () => {
-    assert.match(n, /canEnd <= now/);
-    assert.match(n, /BreakEngine\.endFlexible\(m\.data\?\.id\)/);
+test('stop break: offered on the Flexible break alert and goes through the engine (7.16.2: one minute before it ends)', () => {
+    assert.match(n, /action: 'stop-break'/);
+    assert.match(n, /BreakEngine\.endFlexible\(data\?\.id\)/);
 });

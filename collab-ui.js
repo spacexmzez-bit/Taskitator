@@ -10,7 +10,8 @@
 (() => {
     'use strict';
     if (typeof document === 'undefined' || window.TaskitatorCollabView) return;
-    const POLL_MS = 45000;
+    // Phase 7.16.2: free 5 minutes, Pro 90 s (polling.js), only while a collab is open; the Refresh button is manual.
+    const POLL_MS = () => window.TaskitatorPolling?.tierDelay('collab', window.TaskitatorPolling.tier()) ?? 45000;
     const t = s => window.TaskitatorI18n?.translateText?.(s) || s;
     // Fill a template first, then translate the whole sentence (a template with {0} has no exact dictionary hit).
     const tf = (tpl, ...vals) => { const s = vals.reduce((acc, v, i) => acc.replace('{' + i + '}', v), tpl); return window.TaskitatorI18n?.translateText?.(s) || s; };
@@ -87,10 +88,12 @@
     }
     function startPolling() {
         stopPolling();
-        timer = setInterval(() => { if (document.visibilityState === 'visible') load(true); }, POLL_MS);
+        const next = () => { timer = setTimeout(() => { if (document.visibilityState === 'visible' && !window.TaskitatorIdle?.paused()) load(true); if (timer) next(); }, POLL_MS()); };
+        next();
     }
-    function stopPolling() { clearInterval(timer); timer = 0; }
-    document.addEventListener('visibilitychange', () => { if (open && document.visibilityState === 'visible') load(true); });
+    function stopPolling() { clearTimeout(timer); timer = 0; }
+    document.addEventListener('visibilitychange', () => { if (open && document.visibilityState === 'visible' && !window.TaskitatorIdle?.paused()) load(true); });
+    window.addEventListener('taskitator-wake', () => { if (open) load(true); });
     window.addEventListener('taskitator-reconnected', () => { if (open) load(false); });
 
     // ---- data helpers
@@ -293,6 +296,8 @@
         const keepScroll = window.scrollY;
         host.replaceChildren();
         const back = el('a', 'cb-back', (document.documentElement.dir === 'rtl' ? '→ ' : '← ') + t('Friends')); back.href = '#friends'; host.append(back);
+        // Phase 7.16.2: manual refresh (automatic checks are every 90 s on Pro, every 5 minutes on Free).
+        if (data) { const rf = btn('↻ ' + t('Refresh'), () => load(false), 'icon-btn cb-refresh', 'Check for changes now'); host.append(rf); }
         if (error) { host.append(el('p', 'fr-note', error), btn(t('Try again'), () => load(false))); return; }
         if (!data) { host.append(el('p', 'fr-sub', t('Loading…'))); return; }
         const rootTask = byId('root');

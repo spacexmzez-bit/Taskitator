@@ -2,7 +2,7 @@
 
 Taskitator is a browser task manager with nested tasks, projects, scheduled and flexible breaks, offline personal editing, proof-based completion, a focus timer, an AI Copilot, cloud synchronization, phone-blocking integration, and collaborative workspaces called **Universes**. The frontend is static HTML/CSS/JavaScript. Its authenticated backend runs in a Cloudflare Worker and a Durable Object; Universe records use D1, and Universe attachments use R2.
 
-This guide describes the source as of **Phase 7.16.1 (9 December 2026)**: 261 files, including 28 PNG assets. **Part 1** is the user guide: every feature of Taskitator on the web, where it is, how to use it step by step, and the rules and limits behind it. **Part 2** is the code and architecture guide. The source describes the app's behavior; live configuration, credentials and provider availability depend on the deployment. Older Part 2 sections describe the code as it was first inspected (commit `99b4282`, 5 November 2026) plus the phase notes that followed; where a statement and the current code differ, the code wins.
+This guide describes the source as of **Phase 7.16.2 (10 December 2026)**: 265 files, including 28 PNG assets. **Part 1** is the user guide: every feature of Taskitator on the web, where it is, how to use it step by step, and the rules and limits behind it. **Part 2** is the code and architecture guide. The source describes the app's behavior; live configuration, credentials and provider availability depend on the deployment. Older Part 2 sections describe the code as it was first inspected (commit `99b4282`, 5 November 2026) plus the phase notes that followed; where a statement and the current code differ, the code wins.
 
 ## Contents
 
@@ -1846,6 +1846,10 @@ Paths are relative to the repository root. This is the complete file list as of 
 | [`phase716.test.js`](phase716.test.js) | Phase 7.16: blocked periods, Pomodoro auto break, Riyadh time, the phone Unassigned tag and the calendar multiselect clone. |
 | [`notifications.js`](notifications.js) | Phase 7.16.1: system notifications (Web Notifications API via the service worker): Pomodoro and break alerts with end times, Pause and Stop break buttons where the browser supports them. |
 | [`phase7161.test.js`](phase7161.test.js) | Phase 7.16.1: notification settings, permission, hooks and wiring. |
+| [`polling.js`](polling.js) | Phase 7.16.2: how often the app asks the server (Universe, collab, race, break status) and the idle state (purple sync dot after 10 minutes without input). |
+| [`push-backend.js`](push-backend.js) | Phase 7.16.2: Web Push for Pro (RFC 8291 encryption, VAPID signing, jobs in Durable Object storage woken by the alarm). |
+| [`tools/vapid-keygen.mjs`](tools/vapid-keygen.mjs) | Phase 7.16.2: generates the VAPID key pair; the private key becomes the Worker secret `VAPID_PRIVATE_JWK`. |
+| [`phase7162.test.js`](phase7162.test.js) | Phase 7.16.2: polling rules, idle, break `upcoming` events, push encryption, subscriptions, jobs and alarm delivery. |
 | [`phase714.test.js`](phase714.test.js) | Phase 7.14: calendar multiselect wiring and quick subtask NLP (parse on space, chip removal restores the token). |
 | [`phase74.test.js`](phase74.test.js) | Phase 7.4: priority, project and tag shortcut matching, mention list rows and wiring, tour card scroll and pinned buttons. |
 | [`friends-backend.js`](friends-backend.js) | Phase 7.0 friends service on the Worker (requests, block, privacy, cheers, overview with points); Phase 7.5 challenges; Phase 7.6 group challenges, anti-cheat log (`chRecord`) and `GET /friends/challenges/live`. |
@@ -2391,3 +2395,10 @@ Version/guard tables are part of the execution contract. A failed guard constrai
 ## Phase 7.16.1 changes
 
 - **System notifications** for Pomodoro phase changes and Flexible breaks (start and end). Enabled from a checkbox in the timer settings (needs a click for the browser permission). Text shows end times; web notifications cannot tick live. A **Pause** button (Pomodoro) and **Stop break** button (only once the server allows ending) appear where the browser supports notification buttons; both act through the normal app rules. Closed-browser alerts would need server push, not included.
+
+## Phase 7.16.2 changes
+
+- **Idle state**: after 10 minutes without input (tap, type, scroll), unsent edits are sent once, every server check pauses and the sync dot turns purple ("Idle" in the sync guide). Any input syncs and resumes. Break and focus timers keep running.
+- **Server checks**: Universe every 5 minutes on Free and 30 s on Pro; an open collab every 5 minutes on Free and 90 s on Pro (both with a manual refresh); the race bar every 90 s, 15 s in a challenge's last 5 minutes; break status every 5 minutes, every minute from 10 minutes before the next break or blocked-period change (the Worker's new `upcoming` list), and once right after it.
+- **Background notifications (Pro, until the mobile app ships)**: one minute before a break ends and at every Pomodoro phase change, even with Taskitator closed (installed app on iPhone needs iOS 16.4+). The Worker stores the jobs and its Durable Object alarm wakes only when one is due (no cron). Break alerts need no extra request; a Pomodoro run sends its whole remaining cycle in one request, and pause/end replaces it. Free accounts get the same alerts while Taskitator is open.
+- **Setup**: run `node tools/vapid-keygen.mjs` and store the private key with `npx wrangler secret put VAPID_PRIVATE_JWK`, then deploy the Worker. Without it, background notifications stay off and everything else works.

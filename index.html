@@ -418,6 +418,7 @@ html[lang="ar"] #shellView-help .help-lang-note{margin:12px auto 0!important}
 <script src="theme-boot.js"></script>
 <script src="i18n.js"></script>
 <script src="riyadh-time.js"></script>
+<script src="polling.js"></script>
 <script src="notifications.js"></script>
 <script src="locales/ar.js"></script>
 <script defer src="icons.js"></script>
@@ -2659,6 +2660,13 @@ html[lang="ar"] #shellView-help .help-lang-note{margin:12px auto 0!important}
             <div style="font-size: 0.85rem;">
                 <strong style="color: #f87171;">Red: Sync Failed</strong>
                 <div style="color: var(--text-muted); font-size: 0.8rem;">The server rejected the sync or the request failed. Try Force Sync Now; your changes stay on this device.</div>
+            </div>
+        </div>
+        <div class="sync-legend-item">
+            <span class="sync-dot idle" style="cursor: default;"></span>
+            <div style="font-size: 0.85rem;">
+                <strong style="color: #c084fc;">Purple: Idle</strong>
+                <div style="color: var(--text-muted); font-size: 0.8rem;">You haven't used Taskitator for 10 minutes, so it stopped checking the server to save resources. Your changes were sent first. It syncs again as soon as you tap, type or scroll. Break and focus timers keep running.</div>
             </div>
         </div>
         <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 20px;">

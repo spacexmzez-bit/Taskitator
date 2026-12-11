@@ -1402,6 +1402,12 @@ body {
     box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.35);
 }
 
+/* Phase 7.16.2: Idle, purple. No server work runs until the next input. */
+.sync-dot.idle {
+    background-color: #a855f7;
+    box-shadow: 0 0 0 2px rgba(168, 85, 247, 0.25);
+}
+
 /* Offline: a hollow grey ring */
 .sync-dot.offline {
     background-color: transparent;
@@ -6569,3 +6575,4 @@ html[data-motion] .race-badge{transition:none}
 #calBatchBar.delete-mode #cal-batchOpenTagsBtn, #calBatchBar.delete-mode #cal-batchOpenPriorityBtn, #calBatchBar.delete-mode #cal-batchOpenDueDateBtn,
 #calBatchBar.delete-mode #cal-batchOpenBonusBtn, #calBatchBar.delete-mode #cal-batchOpenStatusBtn, #calBatchBar.delete-mode #cal-batchDeleteBtn { display: none; }
 html[data-shell]:not([data-shell="calendar"]) #calBatchBar { display: none !important; }
+.cb-refresh { float: inline-end; margin-block-start: -4px; }

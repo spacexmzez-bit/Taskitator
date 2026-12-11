@@ -14,7 +14,8 @@
         { hex: '#2dd4bf', name: 'Teal' }, { hex: '#60a5fa', name: 'Blue' }, { hex: '#a78bfa', name: 'Violet' }, { hex: '#f472b6', name: 'Pink' }
     ].map(Object.freeze));
     window.TaskitatorRaceColors = COLORS;
-    const POLL_MS = 60000, AFTER_SYNC_MS = 5000, FRESH_MS = 30000, BUF = 8, LANE_GAP = 22, MAX_LANES = 3;
+    let chain = 0;
+    const POLL_MS = 90000, AFTER_SYNC_MS = 5000, FRESH_MS = 30000, BUF = 8, LANE_GAP = 22, MAX_LANES = 3;
     const MIN_SPAN = { points: 5, tasks: 2, streak: 2 };
     const MIN_KEY = 'taskitator_race_min', CACHE = 'taskitator_race_cache';
     const t = s => window.TaskitatorI18n?.translateText?.(s) || s;
@@ -186,9 +187,13 @@
         render();
     }
     function tick() {
-        clearInterval(timer); timer = 0;
+        clearTimeout(timer); timer = 0; chain++;
         if (!enabled() || !onToday()) return;
-        timer = setInterval(() => { if (document.visibilityState === 'visible' && onToday()) refresh(true); }, POLL_MS);
+        // Phase 7.16.2: 90 s for everyone, 15 s while a challenge is under 5 minutes from its finish (polling.js).
+        const gen = ++chain;
+        const next = () => { timer = setTimeout(async () => { if (document.visibilityState === 'visible' && onToday() && !window.TaskitatorIdle?.paused()) await refresh(true); if (gen === chain) next(); },
+            window.TaskitatorPolling?.raceDelay(data?.challenges, Date.now()) ?? POLL_MS); };
+        next();
     }
     function wake() { if (!data) data = readCache(); render(); tick(); if (onToday() && document.visibilityState === 'visible') refresh(false); }
 
@@ -198,6 +203,7 @@
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') wake(); });
     window.addEventListener('taskitator-appearance', wake);
     window.addEventListener('taskitator-reconnected', () => refresh(true));
+    window.addEventListener('taskitator-wake', () => { if (onToday()) refresh(true); });
     // Your own badge moves a few seconds after a sync that earned points (the Worker logs it during that sync).
     let lastCount = null;
     window.addEventListener('taskitator-points', e => {

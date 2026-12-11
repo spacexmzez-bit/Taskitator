@@ -270,6 +270,22 @@ function scheduledActive(r, now) {
 const flexibleActive = (r, now) => !!r.flexible.active && now >= r.flexible.active.started_at && now < r.flexible.active.planned_end;
 const anyBreak = (r, now) => scheduledActive(r, now) || flexibleActive(r, now) || reservedRunning(r, now);
 
+// Phase 7.16.2: the next moments the break state changes on its own (break starts and ends, blocked periods, a reserved
+// window opening, the strict deadline, the day reset). The client polls faster only near these; push alerts use break_end.
+export function upcoming(r, now, blocks = [], strict = null) {
+    const out = [], add = (at, kind) => { if (Number.isFinite(at) && at > now) out.push({ at, kind }); };
+    for (const b of r.scheduled.breaks) { const t = core().interval(b, bounds(r)); add(t.startTime, 'break_start'); add(t.endTime, 'break_end'); }
+    if (r.flexible.active) add(r.flexible.active.planned_end, 'break_end');
+    for (const x of reservedOf(r)) {
+        if (x.started_at) add(x.ends_at, 'break_end');
+        else { const w = reservedWindow(r, x); add(w.startTime, 'window_open'); }
+    }
+    for (const t of blocks) { add(new Date(t.start_at).getTime(), 'block_start'); add(new Date(t.end_at).getTime(), 'block_end'); }
+    if (strict?.covered && strict.deadline) add(strict.deadline, 'strict_deadline');
+    add(r.cycle_end, 'reset');
+    return out.sort((a, b) => a.at - b.at).slice(0, 24);
+}
+
 // The synced snapshot keeps a read-only copy so statistics and older views still work.
 export function mirror(r, now) {
     const zone = r.timezone, iso = ms => new Date(ms).toISOString();
@@ -394,6 +410,7 @@ export class BreakSystems {
                     can_start: state === 'open' && !open && !a && !reservedRunning(r, now) && !scheduledActive(r, now) }; }),
             reserved_limits: { max: BREAKS.reservedMax, min: BREAKS.reservedMin, step: BREAKS.reservedStep, window_min: BREAKS.reservedWindowMin },
             in_break: anyBreak(r, now),
+            upcoming: upcoming(r, now, blocks, strict),
             record: mirror(r, now),
             ...extra
         };

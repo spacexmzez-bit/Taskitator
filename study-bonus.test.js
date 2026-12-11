@@ -168,5 +168,5 @@ test('Worker: the bonus action is routed, needs no Pro license and the client wi
     assert.match(worker, /b\.action==='bonus'\)return json\(await this\.protection\.authorizeStudyBonus/);
     assert.doesNotMatch(worker, /b\.action==='bonus'&&!await this\.universe\.entitlement/);
     const ui = fs.readFileSync(new URL('./study-plans.js', import.meta.url), 'utf8');
-    for (const s of ["data-act'] || 'bonus-finish'", 'bonus-finish', 'bonus-convert', "op: 'slide'", "op: 'finish'", 'M.bonusConvert', 'setInterval(sweepBonus']) assert.ok(ui.includes(s.replace("data-act'] || ", '')), s);
+    for (const s of ["data-act'] || 'bonus-finish'", 'bonus-finish', 'bonus-convert', "op: 'slide'", "op: 'finish'", 'M.bonusConvert', 'sweepBonus(); }, 300000)']) assert.ok(ui.includes(s.replace("data-act'] || ", '')), s);
 });
