@@ -103,7 +103,7 @@ test('Batch tags and priority: one request with the current Universe revision; o
 
 test('Sync experience: refresh only when idle, retry only unsent sends, never queue offline edits',()=>{
  const ui=source('universe-ui.js'),shell=source('universe-shell.js');
- assert.match(ui,/const SYNC_EVERY=15000/);
+ assert.match(ui,/const SYNC_EVERY=5000/); // Phase 7.16.2: requests follow TaskitatorPolling.tierDelay
  const idle=ui.match(/const idle=\(\)=>([^\n]+)/)[1];for(const part of ['!busy','!document.hidden','navigator.onLine!==false','isDirty','!unsaved()','!layerOpen()','!editing()'])assert.ok(idle.includes(part),part);
  assert.match(ui,/'\.uni-editor-overlay:not\(\[hidden\]\),\.uni-confirm-overlay/);
  assert.match(ui,/if\(pending\.size&&idle\(\)\)/);assert.match(ui,/if\(idle\(\)\)refresh\(\);else showNewer\(\);/);

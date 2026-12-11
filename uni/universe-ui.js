@@ -17,7 +17,8 @@
  // A send the server answered with an error is dropped: retrying it unchanged would fail the same way.
  async function send(path,body){const key=JSON.stringify([path,body]);if(!pending.has(key))pending.set(key,{...body,operation_id:crypto.randomUUID()});let r;try{r=await api(path,pending.get(key));}catch(e){if(e?.status)pending.delete(key);throw e;}pending.delete(key);wrote++;return r;}
  // ---- Sync experience (F1). Universe stays server-authoritative: this refreshes the view and retries unsent sends only.
- const SYNC_EVERY=15000;let wrote=0,syncNow=null;
+ // Phase 7.16.2: checked every 5 s, but a request is made only after the plan's interval (TaskitatorPolling.tierDelay).
+ const SYNC_EVERY=5000;let wrote=0,syncNow=null;
  const editing=()=>{const a=document.activeElement;return !!a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName||'')&&!!workspace.contains?.(a);};
  const layerOpen=()=>!!workspace.querySelector?.('.uni-editor-overlay:not([hidden]),.uni-confirm-overlay,.uni-sync-pop:not([hidden])')||!!document.querySelector?.('dialog[open]');
  // Idle: nothing typed, nothing staged, no panel or dialog open. Only then may the view be rebuilt or unsent work be resent.
@@ -25,9 +26,10 @@
  async function retryUnsent(){let sent=0;for(const [key,body]of [...pending]){const [path]=JSON.parse(key);try{await api(path,body);pending.delete(key);sent++;}catch(e){if(e?.status){pending.delete(key);continue;}break;}}return sent;}
  function watch(id,known){const view=epoch;let last=Date.now(),checking=false,newer=null,seen=wrote,timer=null;
   const refresh=()=>run(()=>detail(id,shell?.current?.(),{scroll:window.scrollY||0}));
-  const stop=()=>{clearInterval(timer);if(syncNow===check)syncNow=null;if(window.UniverseShell?.syncInfo===info)window.UniverseShell.syncInfo=null;};
+  const stop=()=>{clearInterval(timer);if(syncNow===forced)syncNow=null;if(window.UniverseShell?.syncInfo===info)window.UniverseShell.syncInfo=null;};
   const showNewer=()=>{if(newer?.isConnected)return;newer=node('div');newer.className='uni-newer';newer.setAttribute('role','status');newer.append(node('p','This Universe changed. Finish what you are doing, then refresh.'));const b=node('button','Refresh now');b.type='button';b.addEventListener('click',async()=>{if(await window.UniverseShell?.leave?.()??true)refresh();});newer.append(b);(workspace.querySelector('.uni-content')||workspace).prepend(newer);};
-  async function check(){if(view!==epoch||owner!==actor()){stop();return;}if(checking||busy||document.hidden||navigator.onLine===false)return;checking=true;try{
+  const due=()=>Date.now()-last>=(window.TaskitatorPolling?.tierDelay('universe',window.TaskitatorPolling.tier())??15000);
+  async function check(force){if(view!==epoch||owner!==actor()){stop();return;}if(checking||busy||document.hidden||navigator.onLine===false||window.TaskitatorIdle?.paused())return;if(force!==true&&!due())return;checking=true;try{
    if(pending.size&&idle()){const n=await retryUnsent();if(n){toast(n===1?'1 waiting change was sent':n+' waiting changes were sent');refresh();return;}}
    const latest=(await api('/universe/groups/'+id)).group;if(view!==epoch)return;last=Date.now();
    // Our own saves also raise the revision; the panels that made them already reloaded, so adopt it instead of rebuilding.
@@ -35,9 +37,9 @@
    if(latest.revision===known)return;if(idle())refresh();else showNewer();
   }catch{}finally{checking=false;}}
   const info=()=>({last,unsent:pending.size,newer:!!newer?.isConnected,retry:async()=>{const n=await retryUnsent();if(n){toast(n===1?'1 waiting change was sent':n+' waiting changes were sent');refresh();}else if(pending.size)toast('Still unable to send. Check your connection.',{tone:'error'});}});
-  timer=setInterval(check,SYNC_EVERY);syncNow=check;if(window.UniverseShell)window.UniverseShell.syncInfo=info;return check;}
+  const forced=()=>check(true);timer=setInterval(check,SYNC_EVERY);syncNow=forced;if(window.UniverseShell)window.UniverseShell.syncInfo=info;return check;}
  let lastWake=0;const wake=()=>{if(Date.now()-lastWake<3000)return;lastWake=Date.now();syncNow?.();};
- window.addEventListener?.('focus',wake);window.addEventListener?.('online',wake);document.addEventListener?.('visibilitychange',()=>{if(!document.hidden)wake();});
+ window.addEventListener?.('focus',wake);window.addEventListener?.('online',wake);document.addEventListener?.('visibilitychange',()=>{if(!document.hidden)wake();});window.addEventListener?.('taskitator-wake',()=>{lastWake=0;wake();});
  // trigger: optional button that started the action; it only receives visual busy/done feedback.
  async function run(fn,trigger){if(busy)return;busy=true;const fb=window.UniverseUX?.pressFeedback?.(trigger);workspace.setAttribute('aria-busy','true');status.textContent='';try{await fn();fb?.done();}catch(e){const message=window.UniverseUX?.errorMessage(e)||e.message+' Retry the same action if the connection failed.';status.textContent=message;fb?.fail();window.UniverseUX?.toast(message,{tone:'error',duration:6000});}finally{busy=false;workspace.setAttribute('aria-busy','false');clearSkeleton();}}
  function clearSkeleton(){workspace.querySelector(':scope > .uni-skeleton-group')?.remove();}

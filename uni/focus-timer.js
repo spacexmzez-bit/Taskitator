@@ -35,12 +35,12 @@
  const read=()=>{try{const s=JSON.parse(localStorage.getItem(key));if(s?.config){s.config.large??=defaults.large;s.config.every??=Math.min(defaults.every,s.config.sessions||defaults.every);s.config.autoBreak??=false;}return valid(s)?s:fresh();}catch{return fresh();}};
  const ask=(title,message,confirmLabel)=>typeof window.TaskitatorConfirm==='function'?window.TaskitatorConfirm({title,message,confirmLabel,cancelLabel:'Keep going',tone:'danger'}):Promise.resolve(window.confirm(title+'\n\n'+message));
  const el=(t,text,p)=>{const n=document.createElement(t);if(text!==undefined)n.textContent=text;p?.append(n);return n;};
- function save(s){localStorage.setItem(key,JSON.stringify(s));}
+ // Phase 7.16.2: every saved change also refreshes the background alert plan (Pro; sent only when it changed).
+ function save(s){localStorage.setItem(key,JSON.stringify(s));try{window.TaskitatorNotifications?.schedule(s);}catch{}}
  async function exclusive(fn){if(!key)return;const current=key;const run=()=>current===key?fn():undefined;return navigator.locks?.request?navigator.locks.request('focus:'+current,run):run();}
  function unlockAudio(){try{audio ||=new(window.AudioContext||window.webkitAudioContext)();void audio.resume();}catch{}}
  function volume(){try{const r=localStorage.getItem('taskitator_pomodoro_volume'),v=r===null?NaN:Number(r);return Number.isFinite(v)&&v>=0&&v<=100?v/100:.8;}catch{return .8;}}
  function notify(event,s){if(s.config.sound&&volume()>0&&audio?.state==='running'){try{const amp=Math.min(.9,.15*volume()*5);const count=event==='complete'?3:event==='work'?2:1;for(let i=0;i<count;i++){const o=audio.createOscillator(),g=audio.createGain(),at=audio.currentTime+i*.3;o.frequency.value=event==='break'?880:587;o.connect(g);g.connect(audio.destination);g.gain.setValueAtTime(amp,at);g.gain.exponentialRampToValueAtTime(.001,at+.2);o.start(at);o.stop(at+.22);}}catch{}}
-  try{window.TaskitatorNotifications?.pomodoro(event==='complete'?'complete':s.phase,s);}catch{}
   if(s.config.vibration)try{navigator.vibrate?.(event==='complete'?[350,150,350,150,700]:event==='work'?[200,100,200]:[80,80,80]);}catch{}
  }
  async function screen(s){const wanted=s.config.awake&&s.running&&!document.hidden;
@@ -91,7 +91,8 @@
    // Phase 7.16: the large break starts only after the server has accepted the auto break; until then the timer waits, paused.
    if(a.event==='work'&&s.phase==='large'&&s.config.autoBreak&&s.running&&Date.now()-a.endedAt<5000){s.running=false;s.left=s.config.large*60000;s.pendingAuto=true;}
    norm(s);if(s.pendingAuto)startAuto=true;
-   if(a.event){save(s);if(Date.now()-a.endedAt<5000)notify(a.event,s);}render(s);});}catch{if(message)message.textContent="Couldn't save the timer. Your browser may be blocking storage.";}finally{busy=false;}
+   // Phase 7.16.2: the notification is sent even when the change is noticed late (throttled background tab), up to 10 minutes; sound stays fresh-only.
+   if(a.event){save(s);if(Date.now()-a.endedAt<600000)try{window.TaskitatorNotifications?.pomodoro(a.event==='complete'?'complete':s.phase,s);}catch{}if(Date.now()-a.endedAt<5000)notify(a.event,s);}render(s);});}catch{if(message)message.textContent="Couldn't save the timer. Your browser may be blocking storage.";}finally{busy=false;}
   if(startAuto)void autoStart();}
  async function action(fn){unlockAudio();await exclusive(()=>{const s=norm(advance(read(),Date.now()).state);fn(s);save(s);render(s);});}
  function mount(){const id=user(),next=id?'taskitator_focus_v1:'+id:null;if(next===key)return;key=next;tag?.remove();panel?.remove();tag=null;if(wake){void wake.release();wake=null;}pip?.close();pip=null;if(!key)return;
@@ -109,7 +110,8 @@
    n.addEventListener('change',()=>action(s=>{if(!n.checked&&activeTimer(s)&&s.config.autoBreak){n.checked=true;throw Error('Automatic breaks stay on until you end this timer.');}if(n.checked&&strictOn()){n.checked=false;throw Error('Automatic breaks are off while a strict break mode is on.');}s.config.autoBreak=n.checked;}).catch(e=>{if(message)message.textContent=e.message;}));}
   // Phase 7.16.1: system notifications (permission needs a click).
   {const N=window.TaskitatorNotifications;if(N?.supported()){const l=el('label','Notifications (focus and break alerts)',options),n=el('input',undefined,l);n.type='checkbox';n.checked=N.permission()==='granted'&&N.settings().pomodoro;
-   n.addEventListener('change',async()=>{if(n.checked){const p=await N.request();if(p!=='granted'){n.checked=false;if(message)message.textContent='Notifications are blocked in your browser settings.';return;}}N.save({pomodoro:n.checked,breaks:n.checked});});}}
+   const hint=el('small','',options);hint.className='focus-timer-hint';const paint=()=>{hint.textContent=n.checked?(N.pushOn()?'Alerts arrive even with Taskitator closed.':'Alerts arrive while Taskitator is open. Pro also gets them with Taskitator closed.'):'';};paint();
+   n.addEventListener('change',async()=>{const r=await N.setEnabled(n.checked);if(!r.ok){n.checked=false;if(message)message.textContent=r.message;}paint();if(r.ok&&n.checked)save(read());});}}
   const vol=el('label','Volume',options);vol.className='focus-timer-volume';const volIn=el('input',undefined,vol);volIn.type='range';volIn.min=0;volIn.max=100;volIn.step=5;volIn.value=Math.round(volume()*100);volIn.setAttribute('aria-label','Timer sound volume');volIn.addEventListener('input',()=>{try{localStorage.setItem('taskitator_pomodoro_volume',volIn.value);}catch{}});volIn.addEventListener('change',()=>{unlockAudio();notify('break',{config:{sound:true,vibration:false}});});
   const actions=el('div',undefined,surface);actions.className='focus-timer-actions';
   function button(label,fn,parent=actions){const b=el('button',label,parent);b.type='button';b.className='icon-btn';b.addEventListener('click',()=>Promise.resolve(fn()).catch(e=>message.textContent=e.message));return b;}
