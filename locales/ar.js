@@ -4143,6 +4143,15 @@
         "This creates {n} subtasks, numbered {a} to {b}, with the values you set for each part.": "سيُنشئ هذا {n} مهمة فرعية مرقّمة من {a} إلى {b}، بالقيم التي حددتها لكل جزء.",
         "This creates {n} subtasks, numbered {a} to {b}. That is a lot of subtasks. Check the range before you continue.": "سيُنشئ هذا {n} مهمة فرعية مرقّمة من {a} إلى {b}. هذا عدد كبير من المهام الفرعية. تحقّق من النطاق قبل المتابعة.",
         "This creates {n} subtasks, numbered {a} to {b}, with the values you set for each part. That is a lot of subtasks. Check the range before you continue.": "سيُنشئ هذا {n} مهمة فرعية مرقّمة من {a} إلى {b}، بالقيم التي حددتها لكل جزء. هذا عدد كبير من المهام الفرعية. تحقّق من النطاق قبل المتابعة.",
+        // Phase 7.17.1: consecutive ranges, date order setting.
+        "Tick Consecutive to create a range. Nothing was created.": "فعّل «المتتالية» لإنشاء نطاق. لم يُنشأ شيء.",
+        "That range could not be read, so it was added as plain text.": "تعذّرت قراءة هذا النطاق، فأُضيف كنص عادي.",
+        "Remove subtask": "إزالة المهمة الفرعية",
+        "Number dates in task titles": "التواريخ الرقمية في عناوين المهام",
+        "European: day/month (10/1 = 10 January)": "أوروبي: يوم/شهر (10/1 = 10 يناير)",
+        "American: month/day (1/10 = 10 January)": "أمريكي: شهر/يوم (1/10 = 10 يناير)",
+        "Only for dates written in numbers. Month names work either way (10/jan, jan 10).": "للتواريخ المكتوبة بالأرقام فقط. أسماء الأشهر تعمل بالطريقتين (10/jan، jan 10).",
+        "How Consecutive works": "كيف تعمل المتتالية",
     });
     if (typeof module === 'object' && module.exports) module.exports = build();
     else window.TaskitatorI18n?.register('ar', build);
