@@ -961,8 +961,13 @@ test('Emergency Bypass is server-authorized, lasts 15 minutes and cannot be forg
     assert.equal((await save(f,a,[task('t',{proof_criteria:'Explicit bypass edit'})])).status,200);
     const state=await f.storage.get('pro:emergency:user_A');state.active_until_ms=Date.now()-1;await f.storage.put('pro:emergency:user_A',state);
     assert.equal((await save(f,a,[task('t',{proof_criteria:'Explicit bypass edit',status:'completed'})])).status,403);
-    for(let i=0;i<3;i++){assert.equal((await f.call('/pro/emergency',a.token,'POST',{})).status,200);const s=await f.storage.get('pro:emergency:user_A');s.active_until_ms=Date.now()-1;await f.storage.put('pro:emergency:user_A',s);}
-    assert.equal((await f.call('/pro/emergency',a.token,'POST',{})).status,429);
+    // Phase 7.17: 2 uses per logical day. The 2nd use today works, the 3rd is refused until the day changes.
+    assert.equal((await f.call('/pro/emergency',a.token,'POST',{})).status,200);
+    {const s=await f.storage.get('pro:emergency:user_A');assert.equal(s.day_left,0);s.active_until_ms=Date.now()-1;await f.storage.put('pro:emergency:user_A',s);}
+    const daily=await f.call('/pro/emergency',a.token,'POST',{});assert.equal(daily.status,429);assert.equal(daily.body.code,'BYPASS_DAILY_EXHAUSTED');
+    for(let i=0;i<2;i++){const s=await f.storage.get('pro:emergency:user_A');s.day='2000-01-01';s.active_until_ms=Date.now()-1;await f.storage.put('pro:emergency:user_A',s);assert.equal((await f.call('/pro/emergency',a.token,'POST',{})).status,200);}
+    {const s=await f.storage.get('pro:emergency:user_A');s.day='2000-01-01';s.active_until_ms=Date.now()-1;await f.storage.put('pro:emergency:user_A',s);}
+    const weekly=await f.call('/pro/emergency',a.token,'POST',{});assert.equal(weekly.status,429);assert.equal(weekly.body.code,'BYPASS_EXHAUSTED');
 });
 
 test('exhausted previews make no provider calls and create no operations',async()=>{
@@ -1120,12 +1125,12 @@ test('concurrent aliases consume one use and exhaustion cannot create another wi
     assert.deepEqual(results.map(r=>r.status).sort(),[200,409]);
     const state=await f.storage.get('pro:emergency:user_A');assert.equal(state.uses_left,3);
     for(let left=2;left>=0;left--){
-        state.active_until_ms=0;await f.storage.put('pro:emergency:user_A',state);
+        state.active_until_ms=0;state.day='2000-01-01';await f.storage.put('pro:emergency:user_A',state); // a new logical day each time (Phase 7.17 daily cap)
         const r=await f.call('/emergency',a.token,'POST',{});
         assert.equal(r.status,200);assert.equal(r.body.uses_left,left);
         Object.assign(state,await f.storage.get('pro:emergency:user_A'));
     }
-    state.active_until_ms=0;await f.storage.put('pro:emergency:user_A',state);
+    state.active_until_ms=0;state.day='2000-01-01';await f.storage.put('pro:emergency:user_A',state);
     const exhausted=await f.call('/emergency',a.token,'POST',{});
     assert.equal(exhausted.status,429);assert.equal(exhausted.body.code,'BYPASS_EXHAUSTED');
     assert.equal((await f.storage.get('pro:emergency:user_A')).active_until_ms,0);
@@ -2188,6 +2193,34 @@ test('study plans: an AI-audited plan costs 2 bypass uses (1 more when a window 
  await seed({uses_left:0,active_until_ms:window});
  assert.equal((await f.call('/study-plan/manage',a.token,'POST',{action:'delete',plan_id:'plan_ai_del_123'})).status,429,'an open window with no uses left cannot pay the second use');
  assert.equal((await push([])).status,200,'the plan is removed inside the window');
+});
+test('Phase 7.17: an AI-audited plan delete also takes 1 of 2 daily uses, open window or not; no daily use left blocks it',async()=>{
+ const {f,a}=await plannedFixture('plan_day_del_123',{audit:true});
+ const seed=async patch=>{const s=await f.storage.get('pro:emergency:user_A')||{cycle_id:'x',uses_left:4,active_until_ms:0,reset_at:Date.now()+86400000};await f.storage.put('pro:emergency:user_A',{...s,reset_at:Date.now()+86400000,...patch});};
+ const del=()=>f.call('/study-plan/manage',a.token,'POST',{action:'delete',plan_id:'plan_day_del_123'});
+ let r=await del();assert.equal(r.status,200,JSON.stringify(r.body));assert.equal(r.body.bypass.charged,2);assert.equal(r.body.bypass.day_left,1);
+ let s=await f.storage.get('pro:emergency:user_A');assert.equal(s.uses_left,2);assert.equal(s.day_used,1);
+ r=await del();assert.equal(r.status,200,'window open: 1 weekly use');assert.equal(r.body.bypass.charged,1);assert.equal(r.body.bypass.day_left,0,'still 1 daily use');
+ s=await f.storage.get('pro:emergency:user_A');assert.equal(s.uses_left,1);assert.equal(s.day_used,2);
+ r=await del();assert.equal(r.status,429);assert.match(JSON.stringify(r.body),/uses for today/);
+ assert.equal((await f.storage.get('pro:emergency:user_A')).uses_left,1,'nothing charged when blocked');
+ // A new logical day gives the daily uses back; the weekly pool still decides.
+ await seed({day:'2000-01-01',active_until_ms:0,uses_left:4});
+ r=await del();assert.equal(r.status,200);s=await f.storage.get('pro:emergency:user_A');assert.equal(s.day_used,1);assert.notEqual(s.day,'2000-01-01');
+ // A plain activation after a delete on the same day uses the second daily use, then the day is closed.
+ await seed({active_until_ms:0});
+ assert.equal((await f.call('/pro/emergency',a.token,'POST',{})).status,200);
+ await seed({active_until_ms:0});
+ const third=await f.call('/pro/emergency',a.token,'POST',{});assert.equal(third.status,429);assert.equal(third.body.code,'BYPASS_DAILY_EXHAUSTED');
+ const st=await f.call('/pro/emergency',a.token);assert.equal(st.body.day_left,0);assert.equal(st.body.daily_limit,2);
+});
+test('Phase 7.17: the daily counter follows the logical day (day_start_hour), Riyadh time',async()=>{
+ const {emergencyDay,BYPASS_DAILY}=await import('./pro-backend.js');
+ assert.equal(BYPASS_DAILY,2);
+ const at=Date.parse('2026-12-12T22:30:00Z'); // 01:30 on 13 Dec in Riyadh
+ assert.equal(emergencyDay(at,{}),'2026-12-13');
+ assert.equal(emergencyDay(at,{day_start_hour:2}),'2026-12-12','before the day starts it is still yesterday');
+ assert.equal(emergencyDay(at,{day_start_hour:9}),'2026-12-13','an invalid hour falls back to midnight');
 });
 test('study plans: a grant for one plan never frees other protected tasks',async()=>{
  const {f,a,push,pull}=await plannedFixture('plan_scope_1234');

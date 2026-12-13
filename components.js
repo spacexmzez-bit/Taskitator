@@ -147,6 +147,13 @@
 
             const box = document.createElement('div');
             box.className = 'confirm-sheet-box';
+            // Phase 7.17: 'alarm' is red whatever the theme (stronger still on the red Fictional theme).
+            if (tone === 'alarm') {
+                const band = document.createElement('div');
+                band.className = 'confirm-alarm-band';
+                band.setAttribute('aria-hidden', 'true');
+                dlg.appendChild(band);
+            }
 
             if (opts.title) {
                 const h = document.createElement('h3');
@@ -167,7 +174,7 @@
             cancel.textContent = opts.cancelLabel || 'Cancel';
             const ok = document.createElement('button');
             ok.type = 'button';
-            ok.className = `icon-btn confirm-ok ${tone === 'danger' ? 'btn-danger' : tone === 'warning' ? 'btn-warning' : 'btn-primary'}`;
+            ok.className = `icon-btn confirm-ok ${tone === 'danger' || tone === 'alarm' ? 'btn-danger' : tone === 'warning' ? 'btn-warning' : 'btn-primary'}`;
             ok.textContent = opts.confirmLabel || (tone === 'danger' ? 'Yes, continue' : 'Confirm');
             actions.append(cancel, ok);
             box.appendChild(actions);
@@ -193,7 +200,7 @@
             document.body.appendChild(dlg);
             dlg.showModal();
             // Safer default for destructive prompts.
-            (tone === 'danger' ? cancel : ok).focus();
+            (tone === 'danger' || tone === 'alarm' ? cancel : ok).focus();
             if (host?.children.length) raiseHost();
         });
     }
@@ -578,6 +585,89 @@
     root.TaskitatorNlpMatch = { TOKEN, ACTIVE, norm, priority, project, tag, suggest, tokenOf, parseQuick };
 })(globalThis);
 // <<< MODULE_END: nlp-match.js >>>
+// <<< MODULE_START: nlp-date.js >>>
+// Phase 7.17: date words in task titles and quick subtasks. Pure; `today` is the app's logical day (YYYY-MM-DD).
+//  tod/today, tom/tmr/tomorrow, اليوم, غدا/بكرة        -> today / tomorrow
+//  mon..sun (full or short), "next mon"               -> the next such weekday after today (never today)
+//  next week / next month                             -> +7 days / same day next month (clamped to the month's last day)
+//  jan, 5 jan, jan 5, jan 5th, january 2027, 5 jan 2027, 2027-01-05
+// Without a year a date is always the next one: if it falls before today it moves to next year. A written year is
+// kept as typed, so a past date makes the task overdue. A month alone means its 1st.
+(function(root){
+    const MONTHS = { jan:1, january:1, feb:2, february:2, mar:3, march:3, apr:4, april:4, may:5, jun:6, june:6, jul:7, july:7,
+        aug:8, august:8, sep:9, sept:9, september:9, oct:10, october:10, nov:11, november:11, dec:12, december:12 };
+    const DAYS = { sun:0, sunday:0, mon:1, monday:1, tue:2, tues:2, tuesday:2, wed:3, weds:3, wednesday:3,
+        thu:4, thur:4, thurs:4, thursday:4, fri:5, friday:5, sat:6, saturday:6 };
+    const TODAY = new Set(['tod', 'today', 'اليوم']), TOMORROW = new Set(['tom', 'tmr', 'tomorrow', 'غدا', 'غداً', 'بكرة', 'بكره']);
+    const digits = s => String(s).replace(/[٠-٩]/g, d => String(d.charCodeAt(0) - 0x0660)).replace(/[۰-۹]/g, d => String(d.charCodeAt(0) - 0x06F0));
+    const clean = w => digits(String(w || '')).toLowerCase().replace(/[.,;:!?]+$/, '');
+    const pad = n => String(n).padStart(2, '0');
+    const iso = (y, m, d) => `${y}-${pad(m)}-${pad(d)}`;
+    const ms = d => Date.parse(d + 'T00:00:00Z');
+    const add = (d, n) => new Date(ms(d) + n * 86400000).toISOString().slice(0, 10);
+    const last = (y, m) => new Date(Date.UTC(y, m, 0)).getUTCDate();
+    const valid = (y, m, d) => y >= 1970 && y <= 2999 && m >= 1 && m <= 12 && d >= 1 && d <= last(y, m);
+    const dayNum = w => { const m = /^(\d{1,2})(st|nd|rd|th)?$/.exec(w); return m ? Number(m[1]) : null; };
+    const yearNum = w => /^\d{4}$/.test(w) ? Number(w) : null;
+    function upcoming(y, m, d, today) {
+        if (!valid(y, m, d)) return null;
+        let out = iso(y, m, d);
+        if (out < today) { if (!valid(y + 1, m, d)) return null; out = iso(y + 1, m, d); }
+        return out;
+    }
+    // A whole phrase (1-3 words) -> 'YYYY-MM-DD' or null.
+    function resolve(words, today) {
+        const w = (Array.isArray(words) ? words : String(words).trim().split(/\s+/)).map(clean).filter(Boolean);
+        if (!w.length || w.length > 3 || !/^\d{4}-\d{2}-\d{2}$/.test(String(today))) return null;
+        const ty = Number(today.slice(0, 4)), tm = Number(today.slice(5, 7)), td = Number(today.slice(8, 10));
+        if (w.length === 1) {
+            const a = w[0];
+            if (TODAY.has(a)) return today;
+            if (TOMORROW.has(a)) return add(today, 1);
+            if (a in DAYS) { const now = new Date(ms(today)).getUTCDay(); return add(today, ((DAYS[a] - now + 7) % 7) || 7); }
+            if (a in MONTHS) return upcoming(ty, MONTHS[a], 1, today);
+            const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(a);
+            if (m && valid(+m[1], +m[2], +m[3])) return a;
+            return null;
+        }
+        if (w[0] === 'next' && w.length === 2) {
+            if (w[1] === 'week') return add(today, 7);
+            if (w[1] === 'month') { const y = tm === 12 ? ty + 1 : ty, m = tm === 12 ? 1 : tm + 1; return iso(y, m, Math.min(td, last(y, m))); }
+            if (w[1] in DAYS) return resolve([w[1]], today);
+            return null;
+        }
+        // month day [year] | day month [year] | month year
+        let mon = null, day = null, year = null;
+        if (w[0] in MONTHS) { mon = MONTHS[w[0]]; day = dayNum(w[1]); if (day === null) { year = yearNum(w[1]); if (year === null || w.length > 2) return null; day = 1; } else if (w[2] !== undefined) { year = yearNum(w[2]); if (year === null) return null; } }
+        else if (w[1] in MONTHS) { day = dayNum(w[0]); mon = MONTHS[w[1]]; if (day === null) return null; if (w[2] !== undefined) { year = yearNum(w[2]); if (year === null) return null; } }
+        else return null;
+        if (year !== null) return valid(year, mon, day) ? iso(year, mon, day) : null;
+        return upcoming(ty, mon, day, today);
+    }
+    // Word spans of a string: [{text, start, end}].
+    function spans(text) { const out = []; const re = /\S+/g; let m; while ((m = re.exec(text))) out.push({ text: m[0], start: m.index, end: m.index + m[0].length }); return out; }
+    // The longest date phrase that ends the text (used when a space is typed). -> {date, start, raw} or null.
+    function tail(text, today) {
+        const sp = spans(String(text || ''));
+        for (let n = Math.min(3, sp.length); n >= 1; n--) {
+            const part = sp.slice(sp.length - n), date = resolve(part.map(x => x.text), today);
+            if (date) return { date, start: part[0].start, raw: part.map(x => x.text).join(' ') };
+        }
+        return null;
+    }
+    // The first date phrase anywhere in the text, longest first (quick subtasks parse once on Enter). -> {date, start, end, raw} or null.
+    function find(text, today) {
+        const s = String(text || ''), sp = spans(s);
+        for (let i = 0; i < sp.length; i++) for (let n = Math.min(3, sp.length - i); n >= 1; n--) {
+            const part = sp.slice(i, i + n), date = resolve(part.map(x => x.text), today);
+            if (date) return { date, start: part[0].start, end: part[n - 1].end, raw: s.slice(part[0].start, part[n - 1].end) };
+        }
+        return null;
+    }
+    root.TaskitatorNlpDate = { resolve, tail, find };
+    if (typeof module !== 'undefined' && module.exports) module.exports = root.TaskitatorNlpDate;
+})(globalThis);
+// <<< MODULE_END: nlp-date.js >>>
 // <<< MODULE_START: recurrence-ui.js >>>
 // File: recurrence-ui.js
 (function () {
@@ -1075,26 +1165,58 @@ window.TaskitatorComponents = Object.freeze({
 
             // Phase 6.5 Auto create: {num==1-15} or {num==1-15_5_7} -> one raw title per number.
             // Skips sit after underscores; a skip outside the range, or equal to the first or last number, is ignored.
-            RANGE_LIMIT: 100,
+            // Phase 7.17 ranges and values: {num==1-10,[1-4:!1, 5-10:@school !3]}. Each group gives a part of the range
+            // (one number or X-Y) and values for it: anything the quick subtask field understands (!priority, @tag,
+            // #project, $$, date words). Groups may overlap; their values add up in order. The old 100 limit is replaced by
+            // confirmations (rangeTier); RANGE_MAX only protects the device's storage. Errors never describe the format.
+            RANGE_MAX: 1000,
+            RANGE_ERROR: 'This range could not be read. Nothing was created. See Help for how ranges work.',
             hasRangePattern(text) {
                 return /\{num==\s*\d+\s*-\s*\d+[^}]*\}/i.test(String(text || ''));
             },
+            parseRange(inner) {
+                const m = /^(\d+)-(\d+)((?:_\d+)*)(?:,\s*\[([^\[\]]*)\]\s*)?$/.exec(String(inner || ''));
+                if (!m) return null;
+                const from = parseInt(m[1], 10), to = parseInt(m[2], 10);
+                if (!(from <= to)) return null;
+                const skip = new Set(m[3].split('_').filter(Boolean).map(Number));
+                const groups = [];
+                if (m[4] !== undefined) {
+                    const parts = m[4].split(',');
+                    for (const part of parts) {
+                        const g = /^\s*(\d+)(?:\s*-\s*(\d+))?\s*:\s*(\S[^:]*?)\s*$/.exec(part);
+                        if (!g) return null;
+                        const a = parseInt(g[1], 10), b = g[2] === undefined ? a : parseInt(g[2], 10);
+                        if (!(a <= b) || a < from || b > to) return null;
+                        groups.push({ from: a, to: b, values: g[3].replace(/\s+/g, ' ') });
+                    }
+                    if (!groups.length) return null;
+                }
+                return { from, to, skip, groups };
+            },
             expandConsecutiveRange(text) {
                 const raw = String(text || '');
-                const m = /\{num==(\d+)-(\d+)((?:_\d+)*)\}/i.exec(raw);
-                if (!m) return { ok: false, error: 'Write the range as {num==1-15}, with skips after underscores like {num==1-15_5_7}. Nothing was created.' };
-                const from = parseInt(m[1], 10), to = parseInt(m[2], 10);
-                if (!(from <= to)) return { ok: false, error: `The range has to go up, for example {num==${to}-${from}}. Nothing was created.` };
-                const skip = new Set(m[3].split('_').filter(Boolean).map(Number));
+                const m = /\{num==([^}]*)\}/i.exec(raw);
+                const r = m && this.parseRange(m[1]);
+                if (!r) return { ok: false, error: this.RANGE_ERROR };
+                const { from, to, skip, groups } = r;
                 const inside = [...skip].filter(n => n > from && n < to).length;
                 const count = (to - from + 1) - inside;
-                if (!(count <= this.RANGE_LIMIT)) return { ok: false, error: `Auto create makes at most ${this.RANGE_LIMIT} subtasks at once. Nothing was created.` };
+                if (!(count <= this.RANGE_MAX)) return { ok: false, error: `A range can make up to ${this.RANGE_MAX} subtasks at once. Nothing was created.` };
                 const items = [];
                 for (let n = from; n <= to; n++) {
                     if (n > from && n < to && skip.has(n)) continue;
-                    items.push(raw.slice(0, m.index) + `{num==${n}}` + raw.slice(m.index + m[0].length));
+                    const values = groups.filter(g => n >= g.from && n <= g.to).map(g => g.values).join(' ');
+                    const item = raw.slice(0, m.index) + `{num==${n}}` + raw.slice(m.index + m[0].length);
+                    items.push(values ? item.replace(/\s+$/, '') + ' ' + values : item);
                 }
-                return { ok: true, items, count: items.length, from, to };
+                return { ok: true, items, count: items.length, from, to, params: groups.length > 0 };
+            },
+            // Phase 7.17 confirmation tiers. Without values: up to 10 none, 11-20 theme colour, 21+ red.
+            // With values: up to 5 none, 6-10 theme colour, 11+ red.
+            rangeTier(count, params) {
+                const [quiet, theme] = params ? [5, 10] : [10, 20];
+                return count <= quiet ? 'none' : count <= theme ? 'theme' : 'alarm';
             }
         };
         window.TaskitatorSmartCriteria = SmartCriteriaEngine; // the Test lab uses the same title-variable rules
@@ -1344,6 +1466,55 @@ window.TaskitatorComponents = Object.freeze({
                 sel.addRange(newRange);
             }
 
+            // Phase 7.17: date words become a removable date card that sets the due date. Removing it puts the words back.
+            const dueInputOf = contextType => document.getElementById(contextType === 'edit' ? 'editTaskDueDate' : 'taskDueDateInput');
+            function dateLabel(date) {
+                const today = host.clock.today(), opts = { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' };
+                if (date.slice(0, 4) !== today.slice(0, 4)) opts.year = 'numeric';
+                const d = new Date(date + 'T00:00:00Z');
+                return window.TaskitatorI18n?.date ? window.TaskitatorI18n.date(d, opts) : d.toLocaleDateString(undefined, opts);
+            }
+            function dateChip(date, rawToken, contextType, prev) {
+                return {
+                    html: `<span class="nlp-chip nlp-date" contenteditable="false" data-type="date" data-id="${esc(date)}" data-raw="${esc(rawToken)}" data-prev="${esc(prev)}"><svg class="tk-ic" aria-hidden="true" focusable="false"><use href="#ic-calendar"></use></svg> ${esc(dateLabel(date))} <button type="button" class="nlp-chip-remove">&times;</button></span>`,
+                    action: () => {
+                        const due = dueInputOf(contextType);
+                        if (!due || due.disabled) return;
+                        due.value = date;
+                        due.dispatchEvent(new Event('input', { bubbles: true })); due.dispatchEvent(new Event('change', { bubbles: true }));
+                    }
+                };
+            }
+            function tryDate(node, textBeforeCaret, caret, contextType, div) {
+                const D = window.TaskitatorNlpDate, due = dueInputOf(contextType);
+                if (!D || !due || due.disabled) return false;
+                const today = host.clock.today();
+                // A number or year typed right after a date card joins it ("jan" + "5" -> Jan 5; "5 jan" + "2027").
+                const prevChip = node.previousSibling;
+                if (prevChip?.nodeType === Node.ELEMENT_NODE && prevChip.matches?.('.nlp-chip[data-type="date"]')) {
+                    const typed = textBeforeCaret.replace(/\u00A0/g, ' ');
+                    const word = typed.trim();
+                    if (word && !/\s/.test(word) && /^[\d\u0660-\u0669\u06F0-\u06F9]{1,4}(st|nd|rd|th)?$/i.test(word)) {
+                        const raw = prevChip.getAttribute('data-raw') + ' ' + word, date = D.resolve(raw, today);
+                        if (date) {
+                            const chipData = dateChip(date, raw, contextType, prevChip.getAttribute('data-prev') || '');
+                            // The typed word goes; whatever followed the caret stays after the new card.
+                            const holder = document.createTextNode(node.textContent.substring(caret));
+                            prevChip.parentNode.insertBefore(holder, prevChip); prevChip.remove(); node.remove();
+                            insertChip(holder, 0, 0, chipData);
+                            return true;
+                        }
+                    }
+                }
+                const hit = D.tail(textBeforeCaret.replace(/\u00A0/g, ' '), today);
+                if (!hit) return false;
+                // A new card replaces the old one; removing it later brings back the date from before any card.
+                const older = div.querySelector('.nlp-chip[data-type="date"]');
+                const prev = older ? (older.getAttribute('data-prev') || '') : String(due.value || '');
+                insertChip(node, hit.start, caret, dateChip(hit.date, hit.raw, contextType, prev));
+                return true;
+            }
+
             function handleInput(e, contextType, div) {
                 const sel = window.getSelection();
                 if (!sel.rangeCount) { closeMenu(); return; }
@@ -1354,7 +1525,7 @@ window.TaskitatorComponents = Object.freeze({
                 if (!textBeforeCaret.endsWith(' ')) { updateMenu(div, contextType); return; }
                 closeMenu();
                 const match = textBeforeCaret.match(window.TaskitatorNlpMatch.TOKEN);
-                if (!match) return;
+                if (!match) { tryDate(node, textBeforeCaret, range.startOffset, contextType, div); return; }
                 const rawToken = match[1];
                 const { kind, resolved } = resolveToken(rawToken);
                 if (!resolved) return;   // unknown names stay as plain text
@@ -1511,6 +1682,12 @@ window.TaskitatorComponents = Object.freeze({
                         } else if (contextType === 'create' && createModalSelectedProject === id) {
                             createModalSelectedProject = 'inbox';
                             renderModalProjectCloud('createProjectCloud', false);
+                        }
+                    } else if (type === 'date') {
+                        const due = dueInputOf(contextType);
+                        if (due && !due.disabled && due.value === id) {
+                            due.value = chip.getAttribute('data-prev') || '';
+                            due.dispatchEvent(new Event('input', { bubbles: true })); due.dispatchEvent(new Event('change', { bubbles: true }));
                         }
                     } else if (type === 'tag') {
                         if (contextType === 'edit') {
@@ -2653,8 +2830,7 @@ window.TaskitatorComponents = Object.freeze({
                 });
             }
 
-            // Phase 6.5: Auto create. One Pro check, one confirm above AUTO_CONFIRM_OVER, then the caller's create() runs once for the whole range.
-            const AUTO_CONFIRM_OVER = 20;
+            // Phase 6.5: Auto create. One Pro check, one in-app confirm by size (Phase 7.17 tiers), then the caller's create() runs once for the whole range.
             async function autoCreateRange({ input, raw, generation, noticeEl, consecutiveCb, autoCb, create }) {
                 const show = msg => { if (noticeEl) { noticeEl.textContent = msg; noticeEl.style.display = 'block'; } };
                 const restore = () => { if (generation === input._quickGeneration && input.value === '') input.value = raw; };
@@ -2675,8 +2851,14 @@ window.TaskitatorComponents = Object.freeze({
                         restore();
                         return;
                     }
-                    if (exp.count > AUTO_CONFIRM_OVER) {
-                        const ok = typeof window.TaskitatorConfirm === 'function' && await window.TaskitatorConfirm({ title: `Create ${exp.count} subtasks?`, message: `This creates ${exp.count} subtasks, numbered ${exp.from} to ${exp.to}.`, confirmLabel: 'Create' });
+                    const tier = SmartCriteriaEngine.rangeTier(exp.count, exp.params);
+                    if (tier !== 'none') {
+                        const ok = typeof window.TaskitatorConfirm === 'function' && await window.TaskitatorConfirm({
+                            title: `Create ${exp.count} subtasks?`,
+                            message: `This creates ${exp.count} subtasks, numbered ${exp.from} to ${exp.to}${exp.params ? ', with the values you set for each part' : ''}.` + (tier === 'alarm' ? '\n\nThat is a lot of subtasks. Check the range before you continue.' : ''),
+                            confirmLabel: `Create ${exp.count}`,
+                            tone: tier === 'alarm' ? 'alarm' : 'primary'
+                        });
                         if (!ok) { restore(); return; }
                     }
                     if (noticeEl) { noticeEl.style.display = 'none'; noticeEl.textContent = ''; }
@@ -2704,7 +2886,7 @@ window.TaskitatorComponents = Object.freeze({
                     priority_id: quick.priority ? quick.priority.id : host.catalogs.lowestPriority(),
                     project_id: quick.project ? quick.project.id : (parentTask.project_id || 'inbox'),
                     status: 'active',
-                    due_date: '',
+                    due_date: quick.due || '',
                     ai_locked: false,
                     proof_criteria: resolvedCriteria,
                     raw_proof_criteria: templateCriteria,
@@ -2740,6 +2922,10 @@ window.TaskitatorComponents = Object.freeze({
                 }
                 const q = M.parseQuick(raw, host.catalogs, n => window.TaskitatorI18n?.translateText?.(n) || n);
                 q.newTags.forEach(t => host.catalogs.addTag(t));
+                // Phase 7.17: the first date phrase sets the subtask's due date and leaves the title.
+                q.due = null; q.dueRaw = null;
+                const hit = window.TaskitatorNlpDate?.find(q.text, host.clock.today());
+                if (hit) { q.due = hit.date; q.dueRaw = hit.raw; q.text = (q.text.slice(0, hit.start) + ' ' + q.text.slice(hit.end)).replace(/\s+/g, ' ').trim(); }
                 return q;
             };
             // Phase 7.14: resolves one typed token exactly as the parser does. Returns {kind, value, raw} or null (unknown names stay text).
@@ -2772,6 +2958,7 @@ window.TaskitatorComponents = Object.freeze({
                     if (p) chip('nlp-proj', 'proj', `<span>${esc(p.icon || '')}</span> ${esc(p.name)}`, 'project');
                 }
                 for (const t of v.tags || []) chip('nlp-tag', 'tag', `# ${esc(t)}`, 'tag', t);
+                if (v.due) chip('nlp-date', 'date', `<svg class="tk-ic" aria-hidden="true" focusable="false"><use href="#ic-calendar"></use></svg> ${esc(v.due)}`, 'date', v.due);
                 return nodes;
             };
             const addBuilderItem = (rawText) => {
@@ -2782,7 +2969,7 @@ window.TaskitatorComponents = Object.freeze({
                 div.style.flexWrap = 'wrap';
                 const q = quickParse(rawText);
                 // Phase 7.10: the parsed values live on the row (not in the text); chips under the row remove them one by one.
-                div._quick = { bonus: q.bonus, priority_id: q.priority ? q.priority.id : null, project_id: q.project ? q.project.id : null, tags: q.tags.slice(), raw: [] };
+                div._quick = { bonus: q.bonus, priority_id: q.priority ? q.priority.id : null, project_id: q.project ? q.project.id : null, tags: q.tags.slice(), due: q.due || null, raw: q.due ? [{ kind: 'date', value: q.due, raw: q.dueRaw }] : [] };
                 // Phase 7.14: the literal token behind each resolved value, so removing its chip can put it back into the text.
                 {
                     const M = window.TaskitatorNlpMatch || globalThis.TaskitatorNlpMatch;
@@ -2808,9 +2995,9 @@ window.TaskitatorComponents = Object.freeze({
                         b.querySelector('button').addEventListener('click', e => { e.preventDefault(); restoreRaw('bonus', null); v.bonus = false; drawChips(); });
                         chipsEl.appendChild(b);
                     }
-                    quickChipNodes({ priority_id: v.priority_id, project_id: v.project_id, tags: v.tags }, { priority: null, project: null }, (kind, value) => {
+                    quickChipNodes({ priority_id: v.priority_id, project_id: v.project_id, tags: v.tags, due: v.due }, { priority: null, project: null }, (kind, value) => {
                         restoreRaw(kind, value);
-                        if (kind === 'tag') v.tags = v.tags.filter(t => t !== value); else v[kind + '_id'] = null;
+                        if (kind === 'tag') v.tags = v.tags.filter(t => t !== value); else if (kind === 'date') v.due = null; else v[kind + '_id'] = null;
                         drawChips();
                     }).forEach(n => chipsEl.appendChild(n));
                     chipsEl.hidden = !chipsEl.childNodes.length;
@@ -2830,7 +3017,18 @@ window.TaskitatorComponents = Object.freeze({
                     if (e.key !== ' ' || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
                     const pos = titleInput.selectionStart ?? titleInput.value.length;
                     const m = titleInput.value.slice(0, pos).match(/(?:^|\s)(\$\$|[#!@][\p{L}\p{N}\p{M}_.\-]+)$/u);
-                    if (!m) return;
+                    if (!m) {
+                        // Phase 7.17: a date phrase before the caret becomes the row's date chip.
+                        const hit = window.TaskitatorNlpDate?.tail(titleInput.value.slice(0, pos), host.clock.today());
+                        if (!hit) return;
+                        e.preventDefault();
+                        titleInput.value = (titleInput.value.slice(0, hit.start) + titleInput.value.slice(pos)).replace(/\s+$/, ' ');
+                        titleInput.setSelectionRange(hit.start, hit.start);
+                        const v = div._quick;
+                        v.due = hit.date; v.raw = v.raw.filter(x => x.kind !== 'date'); v.raw.push({ kind: 'date', value: hit.date, raw: hit.raw });
+                        drawChips();
+                        return;
+                    }
                     const entry = nlpEntryFor(m[1]);
                     if (!entry) return;
                     e.preventDefault();
@@ -3058,7 +3256,7 @@ window.TaskitatorComponents = Object.freeze({
                 '<li><b>Auto create</b> (Pro) appears under Consecutive. Tick it, type a range like <code>Lesson {num==1-5_3}</code> and press Enter once.</li></ol>' +
                 '<div class="consec-demo"><code>Lesson {num==1-5_3}</code><span class="consec-demo-label">creates</span>' +
                 '<div class="consec-demo-out"><span>Lesson 1</span><span>Lesson 2</span><span class="is-skip">Lesson 3</span><span>Lesson 4</span><span>Lesson 5</span></div></div>' +
-                '<p>Skips go after underscores (<code>_3</code>, <code>_5_7</code>). A skip outside the range, or equal to the first or last number, is ignored. Auto create makes up to 100 subtasks at once and asks first above 20. Without Auto create ticked, a range creates nothing.</p>';
+                '<p>Skips go after underscores (<code>_3</code>, <code>_5_7</code>). A skip outside the range, or equal to the first or last number, is ignored. Large ranges ask first. Without Auto create ticked, a range creates nothing.</p>';
             for (const [btnId, helpId] of [['createConsecHelpBtn', 'createConsecHelp'], ['detailConsecHelpBtn', 'detailConsecHelp']]) {
                 const btn = document.getElementById(btnId), help = document.getElementById(helpId);
                 if (!btn || !help) continue;
@@ -3606,7 +3804,7 @@ window.TaskitatorComponents = Object.freeze({
                                     priority_id: qv.priority_id || host.catalogs.lowestPriority(),
                                     project_id: qv.project_id || assignedProject,
                                     status: 'active',
-                                    due_date: '',
+                                    due_date: qv.due || '',
                                     ai_locked: false,
                                     proof_criteria: '',
                                     raw_proof_criteria: '',

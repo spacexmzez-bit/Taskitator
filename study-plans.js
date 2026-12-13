@@ -21,7 +21,7 @@ const syncing = () => window.SyncEngine && typeof SyncEngine.isConfigured === 'f
 function load() { tasks = read(TASKS, []); state = read(STATE, { series: [], history: [] }); settings = read(SETTINGS, {}); }
 async function access() {
     try { pro = (await TaskitatorAuth.api('/pro/status')).isPro === true; } catch (e) { pro = null; }
-    try { const e = await TaskitatorAuth.api('/emergency'); bypass = { active: !!e.active_until && Date.parse(e.active_until) > Date.now(), until: e.active_until ? Date.parse(e.active_until) : 0, uses: Number.isFinite(e.uses_left) ? e.uses_left : null }; } catch (e) { /* keep last known */ }
+    try { const e = await TaskitatorAuth.api('/emergency'); bypass = { active: !!e.active_until && Date.parse(e.active_until) > Date.now(), until: e.active_until ? Date.parse(e.active_until) : 0, uses: Number.isFinite(e.uses_left) ? e.uses_left : null, day: Number.isFinite(e.day_left) ? e.day_left : null }; } catch (e) { /* keep last known */ }
 }
 const canEdit = () => pro === true;
 const planOf = id => M.plans(tasks).find(p => p.id === id);
@@ -599,8 +599,10 @@ async function removePlan(plan) {
     const uses = bypass.uses === null ? '' : ' ' + tr('You have {n} use(s) left this week.', { n: bypass.uses });
     const need = bypass.active ? 1 : 2;
     if (guarded && bypass.uses !== null && bypass.uses < need) { status(tr('Deleting a plan with AI criteria needs {need} Emergency Bypass use(s). You have {n} left this week.', { need, n: bypass.uses })); return; }
+    // Phase 7.17: a guarded delete also takes 1 of today's 2 uses.
+    if (guarded && bypass.day !== null && bypass.day < 1) { status(tr('Both Emergency Bypass uses for today have been used. They come back when your next day starts.')); return; }
     const warning = guarded
-        ? tr('Delete this plan and all of its tasks? It has AI criteria, so this uses {need} Emergency Bypass use(s) and starts a 15-minute bypass window.', { need }) + uses
+        ? tr('Delete this plan and all of its tasks? It has AI criteria, so this uses {need} weekly Emergency Bypass use(s) and 1 of today\'s 2 uses.', { need }) + (bypass.active ? '' : ' ' + tr('It also starts a 15-minute bypass window.')) + uses
         : tr('Delete this plan and all of its tasks?');
     if (!confirm(warning + ' ' + tr('Finished tasks are removed but still count in your stats. This cannot be undone.'))) return;
     busy = true; render();
@@ -649,9 +651,10 @@ async function openBypass() {
     try { await window.TaskitatorPro.emergencyStatus(); await access(); } catch (e) { status(e.message); return; }
     if (bypass.active) { status(tr('Emergency bypass is already active.')); return; }
     if (bypass.uses !== null && bypass.uses <= 0) { status(tr('All 4 emergency bypass uses for this week have been exhausted.')); return; }
-    const lines = [tr('This uses 1 of your 4 weekly bypasses.'), tr('For 15 minutes, you can edit or delete protected tasks and change their criteria.'),
-        tr('Your four weekly uses reset at 00:00 on the day after your configured weekend.')];
-    if (bypass.uses !== null) lines.push(tr('Uses remaining this week: {n}/4', { n: bypass.uses }));
+    if (bypass.day !== null && bypass.day <= 0) { status(tr('Both Emergency Bypass uses for today have been used. They come back when your next day starts.')); return; }
+    const lines = [tr('This uses 1 of your 2 daily and 4 weekly bypasses.'), tr('For 15 minutes, you can edit or delete protected tasks and change their criteria.'),
+        tr('Your two daily uses come back when your next day starts. Your four weekly uses reset at 00:00 on the day after your configured weekend.')];
+    if (bypass.uses !== null) lines.push(tr('Uses remaining: {d}/2 today, {n}/4 this week', { d: bypass.day ?? 2, n: bypass.uses }));
     if (!await ask(tr('Activate Emergency Bypass?'), lines, tr('Activate 15m'))) return;
     busy = true; render();
     try {

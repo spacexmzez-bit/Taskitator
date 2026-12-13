@@ -75,6 +75,6 @@ test('subtask NLP: removing any chip puts its literal token back into the text',
 
 test('subtask NLP: a row keeps the literal token of each chip it shows', () => {
     const init = comp.slice(comp.indexOf('div._quick = { bonus: q.bonus'), comp.indexOf('const restoreRaw = (kind, value)'));
-    assert.match(init, /raw: \[\]/);
+    assert.match(init, /raw: q\.due \? \[\{ kind: 'date'[^\n]*\] : \[\]/); // Phase 7.17: a parsed date keeps its words too
     assert.match(init, /\\\$\\\$\|\[#!@\]/);
 });

@@ -836,6 +836,13 @@ body {
     border-color: rgba(16, 185, 129, 0.4);
 }
 
+/* Phase 7.17: date card (sets the due date; removing it gives the words back). */
+.nlp-date {
+    background: rgba(59, 130, 246, 0.2);
+    color: #93c5fd;
+    border-color: rgba(59, 130, 246, 0.45);
+}
+
 .nlp-bonus {
     background: rgba(245, 158, 11, 0.2);
     color: #fde68a;
@@ -3853,6 +3860,31 @@ body:has(#batchActionBar.open){padding-bottom:calc(var(--batch-clearance,240px) 
 
 .confirm-danger { border-color: rgba(239, 68, 68, 0.5); }
 
+/* Phase 7.17: 'alarm' confirm (very large ranges). Red on every theme; the red Fictional theme gets a louder version. */
+.confirm-alarm {
+    border: 2px solid #ef4444;
+    background: linear-gradient(180deg, rgba(127, 29, 29, 0.55), rgba(69, 10, 10, 0.35)), var(--card-bg);
+    box-shadow: 0 0 0 4px rgba(239, 68, 68, 0.25), 0 20px 50px rgba(0, 0, 0, 0.65);
+}
+.confirm-alarm::backdrop { background: rgba(60, 0, 0, 0.72); }
+.confirm-alarm .confirm-sheet-title { color: #fecaca; }
+.confirm-alarm .confirm-sheet-message { color: #fee2e2; }
+.confirm-alarm-band {
+    height: 10px;
+    background: repeating-linear-gradient(135deg, #ef4444 0 14px, #1f0505 14px 28px);
+}
+html[data-palette="fictional"] .confirm-alarm {
+    border-color: #facc15;
+    background: linear-gradient(180deg, #991b1b, #450a0a);
+    box-shadow: 0 0 0 4px rgba(250, 204, 21, 0.45), 0 0 40px rgba(239, 68, 68, 0.6), 0 20px 50px rgba(0, 0, 0, 0.7);
+    animation: modalPopEntry var(--dur-slow) var(--ease-out), confirmAlarmPulse 1.2s ease-in-out 0.3s 3;
+}
+html[data-palette="fictional"] .confirm-alarm-band { background: repeating-linear-gradient(135deg, #facc15 0 14px, #111 14px 28px); }
+html[data-palette="fictional"] .confirm-alarm .confirm-sheet-title { color: #fef08a; }
+html[data-palette="fictional"] .confirm-alarm .confirm-ok { background: #facc15; color: #111; border-color: #facc15; }
+@keyframes confirmAlarmPulse { 50% { box-shadow: 0 0 0 8px rgba(250, 204, 21, 0.25), 0 0 60px rgba(239, 68, 68, 0.8), 0 20px 50px rgba(0, 0, 0, 0.7); } }
+@media (prefers-reduced-motion: reduce) { html[data-palette="fictional"] .confirm-alarm { animation: none; } }
+
 .confirm-sheet-box { padding: 22px; }
 
 .confirm-sheet-title {
@@ -6576,3 +6608,7 @@ html[data-motion] .race-badge{transition:none}
 #calBatchBar.delete-mode #cal-batchOpenBonusBtn, #calBatchBar.delete-mode #cal-batchOpenStatusBtn, #calBatchBar.delete-mode #cal-batchDeleteBtn { display: none; }
 html[data-shell]:not([data-shell="calendar"]) #calBatchBar { display: none !important; }
 .cb-refresh { float: inline-end; margin-block-start: -4px; }
+
+/* Phase 7.17: shown under the lock banner while an Emergency Bypass allows Extract All only. */
+.escrow-bypass-note { margin: -4px 0 12px; font-size: 0.78rem; color: #fca5a5; line-height: 1.4; }
+.escrow-bypass-note[hidden] { display: none; }

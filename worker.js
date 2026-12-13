@@ -1141,7 +1141,7 @@ export function validatePayload(payload, {proofReview=false}={}){
         !payload.contents.length || payload.contents.length>100)throw new SecurityError(400,'Invalid AI conversation.');
     const allowed=new Set(['contents','systemInstruction','system_instruction','generationConfig','tools','toolConfig','tool_config','safetySettings','taskitatorFormat','taskitatorTask']);
     if(Object.keys(payload).some(key=>!allowed.has(key)))throw new SecurityError(400,'Unsupported AI request options.');
-    if(payload.taskitatorFormat && !['criteria','criteria-edit','proof','batch-proof','notes'].includes(payload.taskitatorFormat))throw new SecurityError(400,'Unsupported AI output format.');
+    if(payload.taskitatorFormat && !['criteria','criteria-edit','proof','batch-proof'].includes(payload.taskitatorFormat))throw new SecurityError(400,'Unsupported AI output format.');
     if(payload.taskitatorTask !== undefined && (!payload.taskitatorTask || typeof payload.taskitatorTask !== 'object' || Array.isArray(payload.taskitatorTask))) {
         throw new SecurityError(400,'Invalid taskitatorTask metadata.');
     }
@@ -1182,8 +1182,7 @@ const OUTPUT_SCHEMAS={
     'batch-proof':{type:'array',items:jsonSchema({task_id:{type:'string'},status:{type:'string',enum:['eligible','rejected','partial','uncertain']},verdict:{type:'string',enum:['approved','rejected']},reason:{type:'string'}})},
     criteria:jsonSchema({score:{type:'integer'},passed:{type:'boolean'},critique:{type:'string'},suggested_rewrite:{type:'string'}}),
     'criteria-edit':jsonSchema({score:{type:'integer'},passed:{type:'boolean'},critique:{type:'string'},suggested_rewrite:{type:'string'},comparison:{type:'string',enum:['same','stricter','weaker','different']},comparison_reason:{type:'string'}}),
-    proof:jsonSchema({verdict:{type:'string',enum:['approved','rejected']},confidence:{type:'number'},critique:{type:'string'}}),
-    notes:jsonSchema({notes:{type:'array',items:jsonSchema({id:{anyOf:[{type:'string'},{type:'number'}]},title:{type:'string'},clean_text:{type:'string'}})}})
+    proof:jsonSchema({verdict:{type:'string',enum:['approved','rejected']},confidence:{type:'number'},critique:{type:'string'}})
 };
 function translateSchema(value){
     if(Array.isArray(value))return value.map(translateSchema);
@@ -1467,7 +1466,7 @@ export function providerUsage(provider,raw){
     const input=u.promptTokenCount+extra[0],output=Math.max(extra[1]+extra[2],extra[3]-input);
     return {input,output};
 }
-// Pro hosted AI. Copilot, notes cleanup and criteria validation run on Taskitator's own
+// Pro hosted AI. Copilot and criteria validation run on Taskitator's own
 // Claude key for Pro accounts that have not chosen personal-key mode: no key needed.
 // Hidden per-account daily caps (Asia/Riyadh day) and a daily provider-spend backstop are
 // separate from the account's credit allowances and are never shown to the user; when one

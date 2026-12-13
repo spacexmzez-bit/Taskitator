@@ -63,7 +63,7 @@ const rejects = async (promise, status, message) => {
     await assert.rejects(promise, e => { assert.equal(e.status, status); if (message) assert.match(e.message, message); return true; });
 };
 
-test('Pro without a key uses hosted AI for Copilot, notes and validation; Free and personal-key Pro do not', () => run(async h => {
+test('Pro without a key uses hosted AI for Copilot and validation; Free and personal-key Pro do not; notes never reach AI (Phase 7.17)', () => run(async h => {
     assert.equal(await h.ai.hostedFor({userId:'user_A'}),false,'Free account');
     await h.activate();
     assert.equal(await h.ai.hostedFor({userId:'user_A'}),true);
@@ -74,9 +74,11 @@ test('Pro without a key uses hosted AI for Copilot, notes and validation; Free a
     assert.equal(call.body.max_tokens,HOSTED_AI.maxOutput,'output is capped');
     h.provider.output = {score:8,passed:true,critique:'Clear.',suggested_rewrite:''};
     assert.equal(JSON.parse((await h.ask('criteria')).candidates[0].content.parts[0].text).score,8);
-    h.provider.output = {notes:[{id:1,title:'A',clean_text:'B'}]};
-    await h.ask('notes');
-    assert.equal(await h.counter('copilot'),2,'Copilot and notes share the Copilot bucket');
+    // Phase 7.17: note extraction is local; the notes format is refused before any provider call.
+    const calls = h.provider.calls.length;
+    await rejects(h.ask('notes'),400,/Unsupported AI output format/);
+    assert.equal(h.provider.calls.length,calls,'no provider call for notes');
+    assert.equal(await h.counter('copilot'),1);
     assert.equal(await h.counter('validation'),1);
     assert.deepEqual([hostedBucket(undefined),hostedBucket('notes'),hostedBucket('criteria')],['copilot','copilot','validation']);
     // Switching to personal-key mode turns hosted AI off.
@@ -98,7 +100,6 @@ test('hidden daily caps: 30 validations and 500 Copilot requests, then "Service 
     await h.ask();
     await h.storage.put(`ai-hosted:user_A:${periods().day}:copilot`,500);
     await rejects(h.ask(),503,/Service unavailable temporarily/);
-    await rejects(h.ask('notes'),503,/Service unavailable temporarily/);
     assert.equal(UNAVAILABLE,'Service unavailable temporarily.');
     // Another account is unaffected.
     await h.activate('user_B');

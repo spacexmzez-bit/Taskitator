@@ -2,7 +2,7 @@
 
 Taskitator is a browser task manager with nested tasks, projects, scheduled and flexible breaks, offline personal editing, proof-based completion, a focus timer, an AI Copilot, cloud synchronization, phone-blocking integration, and collaborative workspaces called **Universes**. The frontend is static HTML/CSS/JavaScript. Its authenticated backend runs in a Cloudflare Worker and a Durable Object; Universe records use D1, and Universe attachments use R2.
 
-This guide describes the source as of **Phase 7.16.2 (10 December 2026)**: 265 files, including 28 PNG assets. **Part 1** is the user guide: every feature of Taskitator on the web, where it is, how to use it step by step, and the rules and limits behind it. **Part 2** is the code and architecture guide. The source describes the app's behavior; live configuration, credentials and provider availability depend on the deployment. Older Part 2 sections describe the code as it was first inspected (commit `99b4282`, 5 November 2026) plus the phase notes that followed; where a statement and the current code differ, the code wins.
+This guide describes the source as of **Phase 7.17 (12 December 2026)**: 266 files, including 28 PNG assets. **Part 1** is the user guide: every feature of Taskitator on the web, where it is, how to use it step by step, and the rules and limits behind it. **Part 2** is the code and architecture guide. The source describes the app's behavior; live configuration, credentials and provider availability depend on the deployment. Older Part 2 sections describe the code as it was first inspected (commit `99b4282`, 5 November 2026) plus the phase notes that followed; where a statement and the current code differ, the code wins.
 
 ## Contents
 
@@ -53,7 +53,7 @@ Everything is free unless the table says otherwise. Pro comes from a Keyo licens
 | Challenges | Join only | Start and join |
 | Phone lock (MacroDroid) and Sleep Lock | Yes, 3 phone devices | Yes, 12 phone devices |
 | Backup, restore, sync, offline editing | Yes | Yes |
-| AI with your own Gemini, Claude or ChatGPT key (Copilot, criteria checks, proof reviews, note cleanup) | Yes, within 10 credits a day and 220 a calendar month (Riyadh time). Shown as Available / Caution / Critical, never as numbers | Yes, not limited or metered by Taskitator; your provider bills you |
+| AI with your own Gemini, Claude or ChatGPT key (Copilot, criteria checks, proof reviews) | Yes, within 10 credits a day and 220 a calendar month (Riyadh time). Shown as Available / Caution / Critical, never as numbers | Yes, not limited or metered by Taskitator; your provider bills you |
 | Hosted Taskitator AI (no key needed) | No | Yes, daily and 30-day allowance from the license |
 | Test your criteria (single task) | Yes, costs AI usage | Yes, credit estimate first |
 | Batch proof review (up to 20 tasks) | No | Yes |
@@ -100,7 +100,7 @@ Everything is free unless the table says otherwise. Pro comes from a Keyo licens
 
 Works offline (saved on this device, synced later): creating, editing, completing and deleting ordinary tasks; projects; drafts; scratchpad notes; the focus timer.
 
-Needs a connection: anything that uses AI (Copilot, criteria checks, proof reviews, tests, note cleanup); creating or changing AI-locked tasks; submitting proof; breaks; Emergency Bypass; phone devices and tokens; Sleep Lock settings; Pro activation; Universe (it never queues offline changes as personal sync); importing or creating study plans (they need a successful sync first). Tasks completed offline do not unlock your phone until this device syncs.
+Needs a connection: anything that uses AI (Copilot, criteria checks, proof reviews, tests); creating or changing AI-locked tasks; submitting proof; breaks; Emergency Bypass; phone devices and tokens; Sleep Lock settings; Pro activation; Universe (it never queues offline changes as personal sync); importing or creating study plans (they need a successful sync first). Tasks completed offline do not unlock your phone until this device syncs.
 
 ## Getting started
 
@@ -230,7 +230,7 @@ Creates a numbered range of subtasks at once.
 2. Type a title with a range, e.g. `Lesson {num==1-15}`, and press Enter or +.
 3. Skips go after underscores: `{num==1-15_5_7}` leaves out 5 and 7. A skip outside the range, or equal to the first or last number, is ignored.
 
-Up to 100 subtasks per entry; more than 20 asks first. The range must go up. Without Auto create ticked, a range creates nothing (you get a hint). Each subtask keeps the surrounding text, so variables, criteria and `$$` work as usual. The **?** next to the subtask heading explains it with an example.
+No 100 limit since Phase 7.17: up to 10 at once, 11–20 ask first, 21+ ask with a red warning (with per-part values: 5 / 6–10 / 11+); per-part values are described under Phase 7.17 changes. The range must go up. Without Auto create ticked, a range creates nothing (you get a hint). Each subtask keeps the surrounding text, so variables, criteria and `$$` work as usual. The **?** next to the subtask heading explains it with an example.
 
 ### Backup and restore
 
@@ -427,7 +427,7 @@ Settings → AI & Pro shows **AI credits today** and **AI credits this 30-day cy
 - "Insufficient proof" is charged half the real usage, rounded up to 0.5. Free accounts using their own key don't get this discount.
 - A finished review costs credits even if rejected.
 
-Copilot, criteria checks and note cleanup on hosted AI have separate hidden daily caps; reaching one answers "Service unavailable temporarily".
+Copilot and criteria checks on hosted AI have separate hidden daily caps; reaching one answers "Service unavailable temporarily".
 
 ### Criteria editing on locked tasks
 
@@ -501,7 +501,7 @@ Show a task on an earlier day as optional work. Free.
 
 For real emergencies. Tap **Emergency bypass** → **Activate 15m**.
 
-- Lasts 15 minutes. 4 uses a week; they refill at 00:00 on the day after your weekend ends.
+- Lasts 15 minutes. 2 uses a day and 4 a week (Phase 7.17); daily uses come back when your logical day starts, weekly uses refill at 00:00 on the day after your weekend ends.
 - While active: edit or delete protected tasks; change their criteria (including weaker edits); test criteria on locked tasks; change an AI task's title or remove its date; reopen AI-locked tasks; loosen phone-lock settings; change break settings; move or rename AI-audited study units. Your phone unlocks and Sleep Lock lifts.
 - It never ends a break or changes your break allowance.
 - Deleting a study plan with AI criteria uses 2 uses.
@@ -731,7 +731,7 @@ Park a distracting thought.
 1. Tap **Scratchpad**. A timer starts (90 s by default; 30 s–5 min in Settings → General → Distraction note timer).
 2. Type, then **Dump & Return**. It also saves when the timer ends.
 
-Notes expire after 48 hours. **View notes** stays locked until required tasks due today or overdue are completed, moved or trashed. In the notes view you can title each note, **Extract All** (AI cleans spelling and grammar, generates missing titles, downloads `.txt` or `.md`, and moves the notes to the **Distraction Archive** on Stats; needs AI), **Delete All**, or **+ New Dump**. The Focus timer has a Scratchpad button that returns you to the timer.
+Notes expire after 48 hours. **View notes** stays locked until required tasks due today or overdue are completed, moved or trashed. In the notes view you can title each note, **Extract All** (local only since Phase 7.17: exports the notes exactly as written as `.txt` or `.md` and moves them to the **Distraction Archive**; no AI or connection; while notes are locked an active Emergency Bypass allows Extract All only), **Delete All**, or **+ New Dump**. The Focus timer has a Scratchpad button that returns you to the timer.
 
 ### Settings
 
@@ -2402,3 +2402,13 @@ Version/guard tables are part of the execution contract. A failed guard constrai
 - **Server checks**: Universe every 5 minutes on Free and 30 s on Pro; an open collab every 5 minutes on Free and 90 s on Pro (both with a manual refresh); the race bar every 90 s, 15 s in a challenge's last 5 minutes; break status every 5 minutes, every minute from 10 minutes before the next break or blocked-period change (the Worker's new `upcoming` list), and once right after it.
 - **Background notifications (Pro, until the mobile app ships)**: one minute before a break ends and at every Pomodoro phase change, even with Taskitator closed (installed app on iPhone needs iOS 16.4+). The Worker stores the jobs and its Durable Object alarm wakes only when one is due (no cron). Break alerts need no extra request; a Pomodoro run sends its whole remaining cycle in one request, and pause/end replaces it. Free accounts get the same alerts while Taskitator is open.
 - **Setup**: run `node tools/vapid-keygen.mjs` and store the private key with `npx wrangler secret put VAPID_PRIVATE_JWK`, then deploy the Worker. Without it, background notifications stay off and everything else works.
+
+## Phase 7.17 changes
+
+- **Date words in titles**: in Task Title (Create Task and Task Details), `tod`/`today`, `tom`/`tomorrow` (also `اليوم`, `غدا`, `بكرة`), weekdays (`mon`, `next sat`: the next one after today, never today), `next week`, `next month`, months (`jan` = 1 January) and dates (`jan 5`, `5 jan`, `jan 5th`, `jan 5 2026`, `2026-01-05`) become a blue date card on space and set Due Date. A number typed right after a date card joins it. Without a year a date is always the next one (a past date moves to next year); a written year is kept, so a past one is overdue. Dates use the logical day. Removing the card gives the words back and restores the earlier due date. Ordinary words (`may`, `mar`, `sat`) also turn into cards; removing the card reverts them. Parser: `TaskitatorNlpDate` (`components.js`, module `nlp-date.js`).
+- **Quick subtasks**: the same date words work in both quick subtask fields on Enter or +, and as a chip on space in Create Task's rows; the subtask gets that due date.
+- **Ranges and values** (replaces Auto create's rules; Pro): `{num==1-10,[1-4:!1, 5-10:@school !3]}`. Each part (one number or `X-Y`) gets its values (`!priority`, `@tag`, `#project`, `$$`, date words), overlaps add up, skips still apply. The 100 limit is gone: no values: up to 10 at once, 11–20 an in-app confirm in the theme colour, 21+ a red confirm; with values: 5 / 6–10 / 11+. The red confirm is red on every theme and louder on Fictional. `RANGE_MAX` (1,000) only protects storage. Errors never describe the format. Documented only in Help (Pro → Auto create), not in the feature's `?`.
+- **Emergency Bypass**: 2 uses per logical day on top of 4 a week (server `pro:emergency:<user>` gains `day`/`day_used`; `BYPASS_DAILY_EXHAUSTED`). Every use counts: a plain window takes 1 daily + 1 weekly; deleting an AI-audited study plan takes 1 daily + 2 weekly (1 weekly if a window is open). A weekly reset no longer closes an open window.
+- **Scratchpad**: Extract All is local only: no AI, no key, no server; notes export exactly as written. The Worker refuses the old `notes` AI format. While notes are locked, an active Emergency Bypass allows Extract All only (notes stay unreadable; Delete All hidden).
+- Cache `taskitator-phase4-v95`. Tests: `phase717.test.js`, plus daily-cap tests in `security.test.js`.
+

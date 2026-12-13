@@ -22,7 +22,7 @@
  * - Read & Mutation dispatchers reading fresh localStorage directly.
  * - Absolute Lock-in Guardrails: Rejects any attempt to trash or alter ai_locked tasks.
  * - Event-Driven: Dispatches 'taskitator-tasks-updated' for reactive UI rerendering.
- * - Single-Pass Batch Note Extraction & Proofreading (Escrow Gate).
+ * - Local note extraction (Escrow Gate; no AI, Phase 7.17).
  * - Ephemeral UI Controller: In-memory session, sliding-window payload trimmer (last 6-8 messages).
  * - Valid API Roles: Maps function responses to role 'user' compliant with Gemini API schema.
  */
@@ -640,7 +640,7 @@ window.TaskitatorAgent = (() => {
     }
 
     // =========================================================================
-    // 9. Single-Pass Batch Note Extraction & Proofreading Engine
+    // 9. Local Note Extraction (no AI, no server; Phase 7.17)
     // =========================================================================
     function scratchpadBlocked() {
         let all=[]; try { all=JSON.parse(localStorage.getItem('taskitator_tasks')||'[]'); } catch { return true; }
@@ -659,72 +659,30 @@ window.TaskitatorAgent = (() => {
     }
     window.TaskitatorScratchpadBlocked=scratchpadBlocked;
 
-    async function extractNotesBatch(notesPayload, format = 'txt') {
-        const selection=aiSelection();
-        const apiKey = getApiKey();
-        if (!apiKey) {
-            return { success: false, error: 'Save a key for the active AI provider in Settings → Account.' };
-        }
+    // Phase 7.17: an active Emergency Bypass lets the user extract (only extract) while today's tasks are unfinished.
+    function scratchpadExtractOpen() {
+        if (!scratchpadBlocked()) return true;
+        try { return !!window.TaskitatorEngine?.EmergencyManager?.isBypassActive?.(); } catch { return false; }
+    }
+    window.TaskitatorScratchpadExtractOpen=scratchpadExtractOpen;
 
-        if (scratchpadBlocked()) return {success:false,error:'Finish, move, or trash all required tasks due today or overdue before viewing or extracting notes.'};
+    // Phase 7.17: extraction is fully local. No AI, no server: the note text is exported exactly as written.
+    async function extractNotesBatch(notesPayload, format = 'txt') {
+        if (!scratchpadExtractOpen()) return {success:false,error:'Finish, move, or trash all required tasks due today or overdue, or use Emergency Bypass, before extracting notes.'};
 
         if (!Array.isArray(notesPayload) || notesPayload.length === 0) {
             return { success: false, error: 'No notes selected for extraction.' };
         }
 
-        const formattedInput = notesPayload.map((n, i) => {
-            return `Item #${i + 1} [ID: ${n.id}]:
-Raw Content: ${n.text}`;
-        }).join('\n\n---\n\n');
-
-        const prompt = `You are the Taskitator Note Extraction and Proofreading Engine.
-Review the following distraction scratchpad items.
-For each item:
-1. "clean_text": Fix spelling mistakes, punctuation, and grammar. Keep the original voice and exact technical content without summarizing away details.
-2. Preserve the exact note "id".
-Do not write titles; titles are set by the app.
-
-Output strictly valid JSON with this schema:
-{
-  "notes": [
-    {
-      "id": "original_id",
-      "clean_text": "Corrected and formatted body text"
-    }
-  ]
-}
-
-Items to process:
-${formattedInput}`;
-
         try {
-            const payload = {
-                taskitatorFormat:'notes',
-                contents: [{
-                    role: 'user',
-                    parts: [{ text: prompt }]
-                }],
-                generationConfig: {
-                    temperature: 0.2,
-                    responseMimeType: 'application/json'
-                }
-            };
-
-            const { data } = await executeModelCall(payload, apiKey, selection);
-            const rawJson = data.candidates?.[0]?.content?.parts?.[0]?.text;
-            if (!rawJson) throw new Error('Model produced an empty response.');
-
-            const parsed = JSON.parse(rawJson);
-            // Phase 7.15: titles never come from the model. Manual title, else the first 4 words of the note.
-            const byId = new Map(notesPayload.map(n => [n.id, n]));
-            const processedNotes = (parsed.notes || []).filter(n => byId.has(n.id)).map(n => ({
+            const processedNotes = notesPayload.filter(n => n && n.id).map(n => ({
                 id: n.id,
-                title: TaskitatorDumpNotes.titleFor(byId.get(n.id)),
-                clean_text: typeof n.clean_text === 'string' && n.clean_text.trim() ? n.clean_text : byId.get(n.id).text
+                title: TaskitatorDumpNotes.titleFor(n),
+                clean_text: String(n.text || '')
             }));
 
             // Generate downloadable file
-            const dateStr = window.TaskitatorTime.day();
+            const dateStr = window.TaskitatorEngine?.BreakEngine?.getLogicalDayBounds?.().dateStr || window.TaskitatorTime.day();
             let fileContent = '';
 
             if (format === 'md') {
@@ -1382,9 +1340,17 @@ window.TaskitatorApp = (() => {
             garbageCollect();
             const notes = getNotes();
             listEl.innerHTML = '';
+            const deleteAllBtn = document.getElementById('deleteAllEscrowBtn');
+            const bypassNote = document.getElementById('escrowBypassNote');
+            if (deleteAllBtn) deleteAllBtn.hidden = false;
+            if (bypassNote) bypassNote.hidden = true;
             if (window.TaskitatorScratchpadBlocked()) {
+                // Phase 7.17: an active Emergency Bypass opens Extract All (only). Notes stay locked: no full text, no delete.
+                const extractOnly = notes.length > 0 && window.TaskitatorScratchpadExtractOpen?.();
                 if (lockBanner) lockBanner.style.display = 'flex';
-                if (unlockedBanner) unlockedBanner.style.display = 'none';
+                if (unlockedBanner) unlockedBanner.style.display = extractOnly ? 'flex' : 'none';
+                if (deleteAllBtn) deleteAllBtn.hidden = !!extractOnly;
+                if (bypassNote) bypassNote.hidden = !extractOnly;
                 // Locked: only the first few words of each note are shown (read-only; no editing, deleting or full text).
                 const preview = n => {
                     const words = String(n.title || n.text || '').trim().split(/\s+/).filter(Boolean);
@@ -4582,8 +4548,14 @@ window.TaskitatorApp = (() => {
                     window.TaskitatorNotify('All 4 emergency bypass uses for this week have been exhausted.');
                     return;
                 }
+                // Phase 7.17: 2 uses per logical day on top of the 4 a week.
+                const dayLeft = Number.isFinite(state.day_left) ? state.day_left : 2;
+                if (dayLeft <= 0) {
+                    window.TaskitatorNotify('Both Emergency Bypass uses for today have been used. They come back when your next day starts.');
+                    return;
+                }
                 const remUses = document.getElementById('emergencyModalRemainingUses');
-                if (remUses) remUses.textContent = `Uses remaining this week: ${state.uses_left}/4`;
+                if (remUses) remUses.textContent = `Uses remaining: ${dayLeft}/2 today, ${state.uses_left}/4 this week`;
                 if (emergencyConfirmModal) emergencyConfirmModal.classList.add('open');
             });
         }

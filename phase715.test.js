@@ -58,7 +58,7 @@ test('dump: manual title wins, else the first 4 words; the model never writes ti
     assert.equal(Dump.titleFor({ text: '   ' }), 'Untitled note');
     assert.doesNotMatch(app, /generate a concise, descriptive title/);
     assert.doesNotMatch(app, /Manual Title:/);
-    assert.match(app, /title: TaskitatorDumpNotes\.titleFor\(byId\.get\(n\.id\)\)/);
+    assert.match(app, /title: TaskitatorDumpNotes\.titleFor\(n\)/); // Phase 7.17: local extraction, no model at all
 });
 test('dump: extend only when 12 hours or less remain, by 48 hours, as often as needed', () => {
     const H = 3600000, t0 = Date.parse('2026-12-01T00:00:00Z'), n = { id: 'a', text: 'x', created_at: t0 };

@@ -242,6 +242,12 @@ export const KEYO_DEFAULTS = Object.freeze({
         y:'Up7x4X65FL-LaRweIptSkCZsXN4A3mZM7XIIHRzNndY',ext:true,key_ops:['verify']}
 });
 const DAY = 86400000, HOUR = 3600000;
+// Phase 7.17 Emergency Bypass daily cap, counted per logical day (Riyadh time shifted back by day_start_hour, 0-4).
+export const BYPASS_DAILY = 2;
+export function emergencyDay(now, settings) {
+    const h = Number.parseInt(settings?.day_start_hour, 10), hour = Number.isInteger(h) && h >= 0 && h <= 4 ? h : 0;
+    return new Date(now + 3 * HOUR - hour * HOUR).toISOString().slice(0, 10);
+}
 export const CYCLE_MS = 30 * DAY;
 // Entitlement records written before Keyo d_allow/m_allow support lack this version.
 export const ALLOWANCE_VERSION = 2;
@@ -916,13 +922,19 @@ export class TaskProtection {
         const pro=await this.proActive(tx,account,client),why=S.growthError(previous?.saved_criteria,after,pro);
         if(why)throw fail(403,pro?'SAVED_CRITERIA_LIMIT':'PRO_REQUIRED',why+(pro?'':' Taskitator Pro raises the limits to 100 saved criteria, 10 with an exemplar.'));
     }
+    // Phase 7.17: 4 uses a week AND 2 a logical day (the day starts at the user's day-start hour, Riyadh time).
+    // Every use counts toward both: a plain 15-minute window and a guarded plan delete alike.
     async emergencyState(tx,userId,snapshot,now){
         const key='pro:emergency:'+userId;let s=await tx.get(key);
         if(!s||s.reset_at<=now){
             const end=Number(snapshot?.settings?.weekend_end??6),resetDay=Number.isInteger(end)&&end>=0&&end<=6?(end+1)%7:0;
             const d=new Date(now+3*3600000);d.setUTCHours(0,0,0,0);let days=(resetDay-d.getUTCDay()+7)%7;if(!days)days=7;
-            s={cycle_id:'server-'+d.toISOString().slice(0,10),uses_left:4,active_until_ms:0,reset_at:d.getTime()+days*DAY-3*3600000};
+            s={cycle_id:'server-'+d.toISOString().slice(0,10),uses_left:4,active_until_ms:s?.active_until_ms>now?s.active_until_ms:0,reset_at:d.getTime()+days*DAY-3*3600000,day:s?.day,day_used:s?.day_used};
         }
+        const today=emergencyDay(now,snapshot?.settings);
+        if(s.day!==today){s.day=today;s.day_used=0;}
+        s.day_used=Math.max(0,Number(s.day_used)||0);
+        s.day_left=Math.max(0,BYPASS_DAILY-s.day_used);
         return s;
     }
     // Deleting a plan: free when no task is AI-protected. Otherwise 2 Emergency Bypass uses in total (1 more if a window is already open),
@@ -935,8 +947,10 @@ export class TaskProtection {
         if(guarded){
             const now=Date.now(),key='pro:emergency:'+userId,s=await this.emergencyState(tx,userId,snapshot,now),active=s.active_until_ms>now,need=active?1:2;
             if(s.uses_left<need)throw fail(429,'BYPASS_EXHAUSTED','Deleting a plan with AI criteria needs '+need+' Emergency Bypass use'+(need>1?'s':'')+' and you have '+s.uses_left+' left this week.');
-            s.uses_left-=need;if(!active)s.active_until_ms=now+15*60000;await tx.put(key,s);
-            bypass={uses_left:s.uses_left,active_until:new Date(s.active_until_ms).toISOString(),charged:need};
+            // Phase 7.17: the delete also takes 1 of today's 2 uses, open window or not.
+            if(s.day_left<1)throw fail(429,'BYPASS_DAILY_EXHAUSTED','Both Emergency Bypass uses for today have been used. They come back when your next day starts.');
+            s.uses_left-=need;s.day_used++;s.day_left=Math.max(0,BYPASS_DAILY-s.day_used);if(!active)s.active_until_ms=now+15*60000;await tx.put(key,s);
+            bypass={uses_left:s.uses_left,day_left:s.day_left,active_until:new Date(s.active_until_ms).toISOString(),charged:need};
         }
         await tx.put('pro:study-delete:'+userId+':'+planId,{expires:Date.now()+10*60000,guarded});
         return {authorized:true,guarded,bypass};
@@ -1045,18 +1059,14 @@ export class TaskProtection {
     async emergency(identity,activate=false){
         return this.storage.transaction(async tx=>{
             const {snapshot}=await this.read(tx,identity.userId),now=Date.now(),key='pro:emergency:'+identity.userId;
-            let s=await tx.get(key);
-            if(!s||s.reset_at<=now){
-                const end=Number(snapshot?.settings?.weekend_end??6),resetDay=Number.isInteger(end)&&end>=0&&end<=6?(end+1)%7:0;
-                const d=new Date(now+3*3600000);d.setUTCHours(0,0,0,0);let days=(resetDay-d.getUTCDay()+7)%7;if(!days)days=7;
-                s={cycle_id:'server-'+d.toISOString().slice(0,10),uses_left:4,active_until_ms:0,reset_at:d.getTime()+days*DAY-3*3600000};
-            }
+            const s=await this.emergencyState(tx,identity.userId,snapshot,now);
             if(activate){
                 if(s.active_until_ms>now)throw fail(409,'BYPASS_ACTIVE','Emergency Bypass is already active.');
                 if(!s.uses_left)throw fail(429,'BYPASS_EXHAUSTED','All 4 Emergency Bypass uses for this week have been used.');
-                s.uses_left--;s.active_until_ms=now+15*60000;await tx.put(key,s);
+                if(s.day_left<1)throw fail(429,'BYPASS_DAILY_EXHAUSTED','Both Emergency Bypass uses for today have been used. They come back when your next day starts.');
+                s.uses_left--;s.day_used++;s.day_left=Math.max(0,BYPASS_DAILY-s.day_used);s.active_until_ms=now+15*60000;await tx.put(key,s);
             }
-            return {...s,server_managed:true,active_until:s.active_until_ms?new Date(s.active_until_ms).toISOString():null,success:true};
+            return {...s,daily_limit:BYPASS_DAILY,server_managed:true,active_until:s.active_until_ms?new Date(s.active_until_ms).toISOString():null,success:true};
         });
     }
 }

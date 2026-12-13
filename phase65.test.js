@@ -26,9 +26,11 @@ test('reversed range, malformed syntax and oversize ranges create nothing', () =
     assert.equal(E.expandConsecutiveRange('{num==15-1}').ok, false);
     assert.equal(E.expandConsecutiveRange('{num==1-15_a}').ok, false);
     assert.equal(E.expandConsecutiveRange('{num==1 - 15}').ok, false);
-    assert.equal(E.expandConsecutiveRange('{num==1-101}').ok, false);
-    assert.equal(E.expandConsecutiveRange('{num==1-100}').ok, true, 'exactly 100 is allowed');
-    assert.equal(E.expandConsecutiveRange('{num==1-102_2_3}').count, 100, 'skips count against the cap');
+    // Phase 7.17: the 100 limit became confirmations; RANGE_MAX (1000) only protects storage.
+    assert.equal(E.expandConsecutiveRange('{num==1-1001}').ok, false);
+    assert.equal(E.expandConsecutiveRange('{num==1-1000}').ok, true, 'exactly 1000 is allowed');
+    assert.equal(E.expandConsecutiveRange('{num==1-1002_2_3}').count, 1000, 'skips count against the cap');
+    assert.equal(E.expandConsecutiveRange('{num==1-101}').ok, true, 'the old 100 limit is gone');
     assert.equal(E.expandConsecutiveRange('{num==1-99999999999999999999}').ok, false);
 });
 
@@ -41,7 +43,7 @@ test('range detection: only ranges, never a plain {num==5}', () => {
 });
 
 // Run the real autoCreateRange with stubs.
-const fnSrc = comp.slice(comp.indexOf('const AUTO_CONFIRM_OVER = 20;'), comp.indexOf('const buildDetailSubtask'));
+const fnSrc = comp.slice(comp.indexOf('// Phase 6.5: Auto create. One Pro check'), comp.indexOf('const buildDetailSubtask'));
 function harness({ allowed = true, confirm = true } = {}) {
     const calls = { grant: 0, confirm: [], made: null };
     const ctx = {
@@ -60,16 +62,16 @@ function harness({ allowed = true, confirm = true } = {}) {
     return { run, calls };
 }
 
-test('Auto create: one Pro check, no confirm up to 20, one batch', async () => {
+test('Auto create: one Pro check, no confirm up to 10, one batch', async () => {
     const h = harness();
-    await h.run('Lesson {num==1-20}');
-    assert.equal(h.calls.grant, 1); assert.equal(h.calls.confirm.length, 0); assert.equal(h.calls.made.length, 20);
+    await h.run('Lesson {num==1-10}');
+    assert.equal(h.calls.grant, 1); assert.equal(h.calls.confirm.length, 0); assert.equal(h.calls.made.length, 10);
 });
 
-test('Auto create: more than 20 asks first; declining creates nothing and restores the text', async () => {
+test('Auto create: more than 10 asks first; declining creates nothing and restores the text', async () => {
     const h = harness({ confirm: false });
     const r = await h.run('Lesson {num==1-21}');
-    assert.equal(h.calls.confirm.length, 1); assert.match(h.calls.confirm[0].title, /21/);
+    assert.equal(h.calls.confirm.length, 1); assert.match(h.calls.confirm[0].title, /21/); assert.equal(h.calls.confirm[0].tone, 'alarm');
     assert.equal(h.calls.made, null); assert.equal(r.input.value, 'Lesson {num==1-21}');
 });
 
@@ -91,7 +93,7 @@ test('Auto create: Pro denied unticks it, shows the message and creates nothing'
 test('Auto create: invalid range shows the reason and keeps the text for fixing', async () => {
     const h = harness();
     const r = await h.run('Lesson {num==9-2}');
-    assert.equal(h.calls.made, null); assert.equal(h.calls.grant, 0); assert.match(r.notice.textContent, /go up/); assert.equal(r.input.value, 'Lesson {num==9-2}');
+    assert.equal(h.calls.made, null); assert.equal(h.calls.grant, 0); assert.match(r.notice.textContent, /could not be read/); assert.equal(r.input.value, 'Lesson {num==9-2}');
 });
 
 test('both quick inputs route ranges through Auto create before any literal creation', () => {
@@ -138,7 +140,7 @@ test('CSS: pop-down is driven by the Consecutive checkbox, animated, reduced-mot
 });
 
 test('help: Pro help section and README describe Auto create; cache moved', () => {
-    assert.match(html, /id="help-p-auto">\s*<h3>[^\n]*Auto create <span class="hp-pro">PRO<\/span><\/h3>/); // Phase 6.9 Help: its own section
+    assert.match(html, /id="help-p-auto">\s*<h3>[^\n]*Auto create: ranges and values <span class="hp-pro">PRO<\/span><\/h3>/); // Phase 6.9 Help: its own section (renamed in 7.17)
     assert.match(read('README.md'), /Auto create \(Phase 6\.5\)/);
-    assert.match(read('sw.js'), /CACHE_NAME = 'taskitator-phase4-v94'/);
+    assert.match(read('sw.js'), /CACHE_NAME = 'taskitator-phase4-v95'/);
 });
