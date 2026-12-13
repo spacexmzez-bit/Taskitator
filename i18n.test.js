@@ -81,9 +81,12 @@ test('Arabic plurals use all six forms; English picks one/other', () => {
 test('English formatting is byte-identical to the old toLocale* calls', () => {
     const { i18n } = boot();
     const d = Date.UTC(2026, 10, 9, 21, 5, 7);
-    assert.equal(i18n.date(d), new Date(d).toLocaleDateString());
-    assert.equal(i18n.time(d), new Date(d).toLocaleTimeString());
-    assert.equal(i18n.dateTime(d), new Date(d).toLocaleString());
+    // The app formats in Riyadh time by default, so the expected values must name that zone too;
+    // otherwise the result depends on the machine's own zone (UTC on the CI runner).
+    const riyadh = { timeZone: 'Asia/Riyadh' };
+    assert.equal(i18n.date(d), new Date(d).toLocaleDateString(undefined, riyadh));
+    assert.equal(i18n.time(d), new Date(d).toLocaleTimeString(undefined, riyadh));
+    assert.equal(i18n.dateTime(d), new Date(d).toLocaleString(undefined, riyadh));
     assert.equal(i18n.dateTime(d, { timeZone: 'Asia/Riyadh' }, 'en-GB'), new Date(d).toLocaleString('en-GB', { timeZone: 'Asia/Riyadh' }));
     const clock = { timeZone: 'Asia/Riyadh', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' };
     assert.equal(i18n.time(d, clock, 'en-GB'), new Intl.DateTimeFormat('en-GB', clock).format(d));
