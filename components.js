@@ -586,85 +586,108 @@
 })(globalThis);
 // <<< MODULE_END: nlp-match.js >>>
 // <<< MODULE_START: nlp-date.js >>>
-// Phase 7.17: date words in task titles and quick subtasks. Pure; `today` is the app's logical day (YYYY-MM-DD).
-//  tod/today, tom/tmr/tomorrow, اليوم, غدا/بكرة        -> today / tomorrow
-//  mon..sun (full or short), "next mon"               -> the next such weekday after today (never today)
-//  next week / next month                             -> +7 days / same day next month (clamped to the month's last day)
-//  jan, 5 jan, jan 5, jan 5th, january 2027, 5 jan 2027, 2027-01-05
-// Without a year a date is always the next one: if it falls before today it moves to next year. A written year is
-// kept as typed, so a past date makes the task overdue. A month alone means its 1st.
+// Phase 7.17.1: date words in task titles. Pure; `today` is the app's logical day (YYYY-MM-DD).
+// opts: { order: 'eu' | 'us' (number dates only, default 'eu'), weekendStart: 0-6 (default 5), weekendEnd: 0-6 (default 6) }
+//  today/tod, tomorrow/tom (also اليوم, غدا, بكرة)    weekdays (sunday/sun ... saturday/sat): the next one after today
+//  next weekend: first day of the weekend              next week: first day after the weekend
+//  next month: same date next month (no such date -> not a date)
+//  10/jan/2026, 10/jan (European, month in words)      jan 10, 2026, jan 10, jan 10th (American, month in words)
+//  10/1/2026, 10/1 (number month; order from Settings) jan, first of jan: 1 January
+//  2027, first of 2027, 2027 1st: 1 January 2027       2027 jan, 2027 jan 1st: that date in 2027
+// Without a year a date is always the next one (a past date moves to next year); a written year is kept as typed.
+// Not accepted: YYYY/MM/DD (ISO), hyphens, a bare year that is not later than this year.
 (function(root){
     const MONTHS = { jan:1, january:1, feb:2, february:2, mar:3, march:3, apr:4, april:4, may:5, jun:6, june:6, jul:7, july:7,
         aug:8, august:8, sep:9, sept:9, september:9, oct:10, october:10, nov:11, november:11, dec:12, december:12 };
-    const DAYS = { sun:0, sunday:0, mon:1, monday:1, tue:2, tues:2, tuesday:2, wed:3, weds:3, wednesday:3,
+    const DAYS = { sun:0, sunday:0, mon:1, monday:1, tue:2, tues:2, tuesday:2, wed:3, wednesday:3,
         thu:4, thur:4, thurs:4, thursday:4, fri:5, friday:5, sat:6, saturday:6 };
-    const TODAY = new Set(['tod', 'today', 'اليوم']), TOMORROW = new Set(['tom', 'tmr', 'tomorrow', 'غدا', 'غداً', 'بكرة', 'بكره']);
+    const TODAY = new Set(['tod', 'today', 'اليوم']), TOMORROW = new Set(['tom', 'tomorrow', 'غدا', 'غداً', 'بكرة', 'بكره']);
+    const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
     const digits = s => String(s).replace(/[٠-٩]/g, d => String(d.charCodeAt(0) - 0x0660)).replace(/[۰-۹]/g, d => String(d.charCodeAt(0) - 0x06F0));
-    const clean = w => digits(String(w || '')).toLowerCase().replace(/[.,;:!?]+$/, '');
     const pad = n => String(n).padStart(2, '0');
     const iso = (y, m, d) => `${y}-${pad(m)}-${pad(d)}`;
     const ms = d => Date.parse(d + 'T00:00:00Z');
     const add = (d, n) => new Date(ms(d) + n * 86400000).toISOString().slice(0, 10);
     const last = (y, m) => new Date(Date.UTC(y, m, 0)).getUTCDate();
     const valid = (y, m, d) => y >= 1970 && y <= 2999 && m >= 1 && m <= 12 && d >= 1 && d <= last(y, m);
-    const dayNum = w => { const m = /^(\d{1,2})(st|nd|rd|th)?$/.exec(w); return m ? Number(m[1]) : null; };
-    const yearNum = w => /^\d{4}$/.test(w) ? Number(w) : null;
+    const exact = (y, m, d) => valid(y, m, d) ? iso(y, m, d) : null;
+    const dayWord = (w, comma) => { const m = (comma ? /^(\d{1,2})(st|nd|rd|th)?,?$/ : /^(\d{1,2})(st|nd|rd|th)?$/).exec(w); return m ? Number(m[1]) : null; };
+    const yearWord = w => /^\d{4}$/.test(w) ? Number(w) : null;
+    const ordinalOne = w => /^1(st)?$/.test(w);
+    const wday = (k, def) => { const n = Number(k); return Number.isInteger(n) && n >= 0 && n <= 6 ? n : def; };
     function upcoming(y, m, d, today) {
         if (!valid(y, m, d)) return null;
-        let out = iso(y, m, d);
-        if (out < today) { if (!valid(y + 1, m, d)) return null; out = iso(y + 1, m, d); }
-        return out;
+        const out = iso(y, m, d);
+        return out < today ? exact(y + 1, m, d) : out;
+    }
+    function after(today, target) { const now = new Date(ms(today)).getUTCDay(); return add(today, ((target - now + 7) % 7) || 7); }
+    function slash(a, today, order, ty) {
+        const p = a.split('/');
+        if (p.length < 2 || p.length > 3 || p.some(x => !x)) return null;
+        if (/^\d{3,}$/.test(p[0])) return null;                     // YYYY/MM/DD is not accepted
+        const year = p.length === 3 ? yearWord(p[2]) : undefined;
+        if (year === null) return null;
+        let d, m;
+        if (has(MONTHS, p[1])) { if (!/^\d{1,2}$/.test(p[0])) return null; d = Number(p[0]); m = MONTHS[p[1]]; }
+        else {
+            if (!/^\d{1,2}$/.test(p[0]) || !/^\d{1,2}$/.test(p[1])) return null;
+            [d, m] = order === 'us' ? [Number(p[1]), Number(p[0])] : [Number(p[0]), Number(p[1])];
+        }
+        return year === undefined ? upcoming(ty, m, d, today) : exact(year, m, d);
     }
     // A whole phrase (1-3 words) -> 'YYYY-MM-DD' or null.
-    function resolve(words, today) {
-        const w = (Array.isArray(words) ? words : String(words).trim().split(/\s+/)).map(clean).filter(Boolean);
+    function resolve(words, today, opts = {}) {
+        const w = (Array.isArray(words) ? words : String(words).trim().split(/\s+/)).map(x => digits(String(x || '')).toLowerCase()).filter(Boolean);
         if (!w.length || w.length > 3 || !/^\d{4}-\d{2}-\d{2}$/.test(String(today))) return null;
         const ty = Number(today.slice(0, 4)), tm = Number(today.slice(5, 7)), td = Number(today.slice(8, 10));
+        const order = opts.order === 'us' ? 'us' : 'eu', ws = wday(opts.weekendStart, 5), we = wday(opts.weekendEnd, 6);
+        const [a, b, c] = w;
         if (w.length === 1) {
-            const a = w[0];
             if (TODAY.has(a)) return today;
             if (TOMORROW.has(a)) return add(today, 1);
-            if (a in DAYS) { const now = new Date(ms(today)).getUTCDay(); return add(today, ((DAYS[a] - now + 7) % 7) || 7); }
-            if (a in MONTHS) return upcoming(ty, MONTHS[a], 1, today);
-            const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(a);
-            if (m && valid(+m[1], +m[2], +m[3])) return a;
+            if (has(DAYS, a)) return after(today, DAYS[a]);
+            if (has(MONTHS, a)) return upcoming(ty, MONTHS[a], 1, today);
+            const y = yearWord(a);
+            if (y !== null) return y > ty ? iso(y, 1, 1) : null;
+            if (a.includes('/')) return slash(a, today, order, ty);
             return null;
         }
-        if (w[0] === 'next' && w.length === 2) {
-            if (w[1] === 'week') return add(today, 7);
-            if (w[1] === 'month') { const y = tm === 12 ? ty + 1 : ty, m = tm === 12 ? 1 : tm + 1; return iso(y, m, Math.min(td, last(y, m))); }
-            if (w[1] in DAYS) return resolve([w[1]], today);
+        if (w.length === 2) {
+            if (a === 'next') {
+                if (b === 'week') return after(today, (we + 1) % 7);
+                if (b === 'weekend') return after(today, ws);
+                if (b === 'month') { const y = tm === 12 ? ty + 1 : ty, m = tm === 12 ? 1 : tm + 1; return exact(y, m, td); }
+                return null;
+            }
+            if (has(MONTHS, a)) { const d = dayWord(b, true); return d === null ? null : upcoming(ty, MONTHS[a], d, today); }
+            const y = yearWord(a);
+            if (y !== null) {
+                if (ordinalOne(b)) return iso(y, 1, 1);
+                if (has(MONTHS, b)) return iso(y, MONTHS[b], 1);
+            }
             return null;
         }
-        // month day [year] | day month [year] | month year
-        let mon = null, day = null, year = null;
-        if (w[0] in MONTHS) { mon = MONTHS[w[0]]; day = dayNum(w[1]); if (day === null) { year = yearNum(w[1]); if (year === null || w.length > 2) return null; day = 1; } else if (w[2] !== undefined) { year = yearNum(w[2]); if (year === null) return null; } }
-        else if (w[1] in MONTHS) { day = dayNum(w[0]); mon = MONTHS[w[1]]; if (day === null) return null; if (w[2] !== undefined) { year = yearNum(w[2]); if (year === null) return null; } }
-        else return null;
-        if (year !== null) return valid(year, mon, day) ? iso(year, mon, day) : null;
-        return upcoming(ty, mon, day, today);
+        if (a === 'first' && b === 'of') {
+            if (has(MONTHS, c)) return upcoming(ty, MONTHS[c], 1, today);
+            const y = yearWord(c);
+            return y === null ? null : iso(y, 1, 1);
+        }
+        if (has(MONTHS, a)) { const d = dayWord(b, true), y = yearWord(c); return d === null || y === null ? null : exact(y, MONTHS[a], d); }
+        const y = yearWord(a);
+        if (y !== null && has(MONTHS, b)) { const d = dayWord(c, false); return d === null ? null : exact(y, MONTHS[b], d); }
+        return null;
     }
-    // Word spans of a string: [{text, start, end}].
-    function spans(text) { const out = []; const re = /\S+/g; let m; while ((m = re.exec(text))) out.push({ text: m[0], start: m.index, end: m.index + m[0].length }); return out; }
-    // The longest date phrase that ends the text (used when a space is typed). -> {date, start, raw} or null.
-    function tail(text, today) {
-        const sp = spans(String(text || ''));
+    // The longest date phrase (up to 3 words) that ends the text. -> {date, start, raw} or null.
+    function tail(text, today, opts) {
+        const s = String(text || ''), sp = []; const re = /\S+/g; let m;
+        while ((m = re.exec(s))) sp.push({ text: m[0], start: m.index });
         for (let n = Math.min(3, sp.length); n >= 1; n--) {
-            const part = sp.slice(sp.length - n), date = resolve(part.map(x => x.text), today);
+            const part = sp.slice(sp.length - n), date = resolve(part.map(x => x.text), today, opts);
             if (date) return { date, start: part[0].start, raw: part.map(x => x.text).join(' ') };
         }
         return null;
     }
-    // The first date phrase anywhere in the text, longest first (quick subtasks parse once on Enter). -> {date, start, end, raw} or null.
-    function find(text, today) {
-        const s = String(text || ''), sp = spans(s);
-        for (let i = 0; i < sp.length; i++) for (let n = Math.min(3, sp.length - i); n >= 1; n--) {
-            const part = sp.slice(i, i + n), date = resolve(part.map(x => x.text), today);
-            if (date) return { date, start: part[0].start, end: part[n - 1].end, raw: s.slice(part[0].start, part[n - 1].end) };
-        }
-        return null;
-    }
-    root.TaskitatorNlpDate = { resolve, tail, find };
+    root.TaskitatorNlpDate = { resolve, tail };
     if (typeof module !== 'undefined' && module.exports) module.exports = root.TaskitatorNlpDate;
 })(globalThis);
 // <<< MODULE_END: nlp-date.js >>>
@@ -972,7 +995,7 @@ window.TaskitatorComponents = Object.freeze({
             task.dynamic_priority_target=want;return true;
         }
         // Opening an editor makes no network call. Ticking the box performs the one online check.
-        function refreshConsecutive(){for(const id of ['createConsecutiveToggle','detailConsecutiveToggle','createAutoCreateToggle','detailAutoCreateToggle']){const e=document.getElementById(id);if(e){e.disabled=false;e.title='';}}}
+        function refreshConsecutive(){for(const id of ['createConsecutiveToggle','detailConsecutiveToggle']){const e=document.getElementById(id);if(e){e.disabled=false;e.title='';}}}
         function commitDraft(){
             if(!draft)return false;if(draft.session!==localStorage.getItem('taskitator_session_id')){window.TaskitatorNotify('Your account changed. Reopen the editor.');return false;}
             liveHost.tasks.reload();const current=liveHost.tasks.getAll(),original=JSON.parse(draft.originalTasks),changes=draft.tasks.filter(t=>JSON.stringify(t)!==JSON.stringify(original.find(o=>o.id===t.id)));
@@ -1163,54 +1186,71 @@ window.TaskitatorComponents = Object.freeze({
                 });
             },
 
-            // Phase 6.5 Auto create: {num==1-15} or {num==1-15_5_7} -> one raw title per number.
-            // Skips sit after underscores; a skip outside the range, or equal to the first or last number, is ignored.
-            // Phase 7.17 ranges and values: {num==1-10,[1-4:!1, 5-10:@school !3]}. Each group gives a part of the range
-            // (one number or X-Y) and values for it: anything the quick subtask field understands (!priority, @tag,
-            // #project, $$, date words). Groups may overlap; their values add up in order. The old 100 limit is replaced by
-            // confirmations (rangeTier); RANGE_MAX only protects the device's storage. Errors never describe the format.
+            // Phase 7.17.1 consecutive ranges and values (replaces Auto create).
+            //   {num==1,2,4-6,9,11-13}                   -> 1, 2, 4, 5, 6, 9, 11, 12, 13 (in the order written)
+            //   {num==1-10,[1-4:!1,@school_5-10:!3]}      -> parameters per part: commas between parameters,
+            //                                              underscores between parts; a part is one number or a-b.
+            // Parameters: !priority, @tag, #project, $$. No spaces anywhere. On a conflict (two priorities or two projects
+            // for one number) the first one written wins for that number only. Any mistake returns {ok:false}: the caller
+            // keeps the text as a plain subtask. RANGE_MAX only protects the device's storage. {num==X} alone is not a range.
             RANGE_MAX: 1000,
-            RANGE_ERROR: 'This range could not be read. Nothing was created. See Help for how ranges work.',
             hasRangePattern(text) {
-                return /\{num==\s*\d+\s*-\s*\d+[^}]*\}/i.test(String(text || ''));
+                return /\{num==(?!\d+\})[^}]*\}/i.test(String(text || ''));
             },
+            PARAM: /^(\$\$|[!@#][\p{L}\p{N}\p{M}_.\-]+)$/u,
             parseRange(inner) {
-                const m = /^(\d+)-(\d+)((?:_\d+)*)(?:,\s*\[([^\[\]]*)\]\s*)?$/.exec(String(inner || ''));
+                const src = String(inner || '');
+                if (/\s/.test(src)) return null;
+                const m = /^(\d+(?:-\d+)?(?:,\d+(?:-\d+)?)*)(?:,\[([^\[\]]+)\])?$/.exec(src);
                 if (!m) return null;
-                const from = parseInt(m[1], 10), to = parseInt(m[2], 10);
-                if (!(from <= to)) return null;
-                const skip = new Set(m[3].split('_').filter(Boolean).map(Number));
-                const groups = [];
-                if (m[4] !== undefined) {
-                    const parts = m[4].split(',');
-                    for (const part of parts) {
-                        const g = /^\s*(\d+)(?:\s*-\s*(\d+))?\s*:\s*(\S[^:]*?)\s*$/.exec(part);
-                        if (!g) return null;
-                        const a = parseInt(g[1], 10), b = g[2] === undefined ? a : parseInt(g[2], 10);
-                        if (!(a <= b) || a < from || b > to) return null;
-                        groups.push({ from: a, to: b, values: g[3].replace(/\s+/g, ' ') });
-                    }
-                    if (!groups.length) return null;
+                const nums = [], seen = new Set();
+                for (const part of m[1].split(',')) {
+                    const [a, b] = part.split('-').map(Number), hi = b === undefined ? a : b;
+                    if (!(a <= hi)) return null;
+                    if (hi - a >= this.RANGE_MAX) return { tooMany: true };
+                    for (let n = a; n <= hi; n++) { if (seen.has(n)) return null; seen.add(n); nums.push(n); }
+                    if (nums.length > this.RANGE_MAX) return { tooMany: true };
                 }
-                return { from, to, skip, groups };
+                const min = Math.min(...nums), max = Math.max(...nums), groups = [];
+                if (m[2] !== undefined) {
+                    for (const g of m[2].split(/_(?=\d+(?:-\d+)?:)/)) {
+                        const gm = /^(\d+)(?:-(\d+))?:(.+)$/.exec(g);
+                        if (!gm) return null;
+                        const a = Number(gm[1]), b = gm[2] === undefined ? a : Number(gm[2]);
+                        if (!(a <= b) || a < min || b > max) return null;
+                        const params = gm[3].split(',');
+                        if (!params.every(x => this.PARAM.test(x))) return null;
+                        groups.push({ from: a, to: b, params });
+                    }
+                }
+                return { nums, groups, min, max };
             },
-            expandConsecutiveRange(text) {
+            // First one of each kind wins (priority !, project #, bonus $$); tags add up without repeats.
+            mergeParams(list) {
+                const out = [], kinds = new Set();
+                for (const p of list) {
+                    const k = p === '$$' ? '$' : p[0];
+                    if (k === '@') { if (!out.includes(p)) out.push(p); continue; }
+                    if (kinds.has(k)) continue;
+                    kinds.add(k); out.push(p);
+                }
+                return out;
+            },
+            expandConsecutiveRange(text, extra = []) {
                 const raw = String(text || '');
                 const m = /\{num==([^}]*)\}/i.exec(raw);
                 const r = m && this.parseRange(m[1]);
-                if (!r) return { ok: false, error: this.RANGE_ERROR };
-                const { from, to, skip, groups } = r;
-                const inside = [...skip].filter(n => n > from && n < to).length;
-                const count = (to - from + 1) - inside;
-                if (!(count <= this.RANGE_MAX)) return { ok: false, error: `A range can make up to ${this.RANGE_MAX} subtasks at once. Nothing was created.` };
-                const items = [];
-                for (let n = from; n <= to; n++) {
-                    if (n > from && n < to && skip.has(n)) continue;
-                    const values = groups.filter(g => n >= g.from && n <= g.to).map(g => g.values).join(' ');
+                if (!r) return { ok: false };
+                if (r.tooMany) return { ok: false, tooMany: true };
+                const tokens = new Set();
+                const items = r.nums.map(n => {
+                    const own = r.groups.filter(g => n >= g.from && n <= g.to).flatMap(g => g.params);
+                    const params = this.mergeParams(own.concat(extra));
+                    params.forEach(p => tokens.add(p));
                     const item = raw.slice(0, m.index) + `{num==${n}}` + raw.slice(m.index + m[0].length);
-                    items.push(values ? item.replace(/\s+$/, '') + ' ' + values : item);
-                }
-                return { ok: true, items, count: items.length, from, to, params: groups.length > 0 };
+                    return params.length ? item.replace(/\s+$/, '') + ' ' + params.join(' ') : item;
+                });
+                return { ok: true, items, count: items.length, from: r.min, to: r.max, params: r.groups.length > 0, tokens: [...tokens] };
             },
             // Phase 7.17 confirmation tiers. Without values: up to 10 none, 11-20 theme colour, 21+ red.
             // With values: up to 5 none, 6-10 theme colour, 11+ red.
@@ -1474,9 +1514,10 @@ window.TaskitatorComponents = Object.freeze({
                 const d = new Date(date + 'T00:00:00Z');
                 return window.TaskitatorI18n?.date ? window.TaskitatorI18n.date(d, opts) : d.toLocaleDateString(undefined, opts);
             }
-            function dateChip(date, rawToken, contextType, prev) {
+            function dateChip(date, rawToken, contextType, prev, kind) {
+                const label = (kind === 'parent' ? 'Parent date: ' : '') + dateLabel(date);
                 return {
-                    html: `<span class="nlp-chip nlp-date" contenteditable="false" data-type="date" data-id="${esc(date)}" data-raw="${esc(rawToken)}" data-prev="${esc(prev)}"><svg class="tk-ic" aria-hidden="true" focusable="false"><use href="#ic-calendar"></use></svg> ${esc(dateLabel(date))} <button type="button" class="nlp-chip-remove">&times;</button></span>`,
+                    html: `<span class="nlp-chip nlp-date" contenteditable="false" data-type="date" data-kind="${kind === 'parent' ? 'parent' : 'date'}" data-id="${esc(date)}" data-raw="${esc(rawToken)}" data-prev="${esc(prev)}"><svg class="tk-ic" aria-hidden="true" focusable="false"><use href="#ic-calendar"></use></svg> ${esc(label)} <button type="button" class="nlp-chip-remove">&times;</button></span>`,
                     action: () => {
                         const due = dueInputOf(contextType);
                         if (!due || due.disabled) return;
@@ -1485,33 +1526,61 @@ window.TaskitatorComponents = Object.freeze({
                     }
                 };
             }
-            function tryDate(node, textBeforeCaret, caret, contextType, div) {
+            // Phase 7.17.1: date options from Settings (number-date order, weekend days).
+            function dateOpts() {
+                let st = {};
+                try { st = JSON.parse(localStorage.getItem('taskitator_settings') || '{}') || {}; } catch {}
+                return { order: st.date_order === 'us' ? 'us' : 'eu', weekendStart: st.weekend_start ?? 5, weekendEnd: st.weekend_end ?? 6 };
+            }
+            // `&&` = the parent's date. Create Task: the chosen parent (#creationParentId). Task Details: the parent picker.
+            function parentDue(contextType) {
+                const pid = document.getElementById(contextType === 'edit' ? 'editTaskParentSelect' : 'creationParentId')?.value;
+                if (!pid) return '';
+                const parent = host.tasks.getAll().find(t => t.id === pid);
+                return parent && /^\d{4}-\d{2}-\d{2}$/.test(String(parent.due_date || '')) ? parent.due_date : '';
+            }
+            // A removed date card leaves its words in a "dismissed" span: they never turn back into a card (or a smaller one),
+            // and no later match reaches into them. Any edit inside the span ends that, and the next space re-parses it.
+            function releaseDismissed(div) {
+                div.querySelectorAll('.nlp-dismissed').forEach(span => {
+                    if (span.textContent !== span.getAttribute('data-raw')) span.replaceWith(...span.childNodes);
+                });
+            }
+            // Joins the text node at the caret with the plain text nodes right before it (they are one run of words).
+            function mergeRun(node, caret) {
+                let pre = '';
+                while (node.previousSibling?.nodeType === Node.TEXT_NODE) { const p = node.previousSibling; pre = p.textContent + pre; p.remove(); }
+                if (pre) node.textContent = pre + node.textContent;
+                return caret + pre.length;
+            }
+            function tryDate(node, caret, contextType, div) {
                 const D = window.TaskitatorNlpDate, due = dueInputOf(contextType);
                 if (!D || !due || due.disabled) return false;
-                const today = host.clock.today();
-                // A number or year typed right after a date card joins it ("jan" + "5" -> Jan 5; "5 jan" + "2027").
-                const prevChip = node.previousSibling;
-                if (prevChip?.nodeType === Node.ELEMENT_NODE && prevChip.matches?.('.nlp-chip[data-type="date"]')) {
-                    const typed = textBeforeCaret.replace(/\u00A0/g, ' ');
-                    const word = typed.trim();
-                    if (word && !/\s/.test(word) && /^[\d\u0660-\u0669\u06F0-\u06F9]{1,4}(st|nd|rd|th)?$/i.test(word)) {
-                        const raw = prevChip.getAttribute('data-raw') + ' ' + word, date = D.resolve(raw, today);
-                        if (date) {
-                            const chipData = dateChip(date, raw, contextType, prevChip.getAttribute('data-prev') || '');
-                            // The typed word goes; whatever followed the caret stays after the new card.
-                            const holder = document.createTextNode(node.textContent.substring(caret));
-                            prevChip.parentNode.insertBefore(holder, prevChip); prevChip.remove(); node.remove();
-                            insertChip(holder, 0, 0, chipData);
-                            return true;
-                        }
-                    }
-                }
-                const hit = D.tail(textBeforeCaret.replace(/\u00A0/g, ' '), today);
-                if (!hit) return false;
-                // A new card replaces the old one; removing it later brings back the date from before any card.
+                const today = host.clock.today(), opts = dateOpts();
+                caret = mergeRun(node, caret);
+                const before = node.textContent.substring(0, caret), plain = before.replace(/ /g, ' ');
                 const older = div.querySelector('.nlp-chip[data-type="date"]');
-                const prev = older ? (older.getAttribute('data-prev') || '') : String(due.value || '');
-                insertChip(node, hit.start, caret, dateChip(hit.date, hit.raw, contextType, prev));
+                const prevOf = () => older ? (older.getAttribute('data-prev') || '') : String(due.value || '');
+                // One word right after a date card: it joins only if the whole is still one date; otherwise it stays text.
+                const card = node.previousSibling;
+                if (card?.nodeType === Node.ELEMENT_NODE && card.matches?.('.nlp-chip[data-type="date"]') && plain.trim() && !/\s/.test(plain.trim())) {
+                    const word = plain.trim(), raw = card.getAttribute('data-raw') + ' ' + word;
+                    const date = card.getAttribute('data-kind') === 'parent' ? null : D.resolve(raw, today, opts);
+                    if (!date) return true;
+                    const chipData = dateChip(date, raw, contextType, card.getAttribute('data-prev') || '');
+                    card.remove();
+                    insertChip(node, 0, caret, chipData);
+                    return true;
+                }
+                if (/(?:^|\s)&&\s$/.test(plain)) {
+                    const date = parentDue(contextType);
+                    if (!date) return true;   // no parent date: && stays text
+                    insertChip(node, plain.length - 3, caret, dateChip(date, '&&', contextType, prevOf(), 'parent'));
+                    return true;
+                }
+                const hit = D.tail(plain, today, opts);
+                if (!hit) return false;
+                insertChip(node, hit.start, caret, dateChip(hit.date, hit.raw, contextType, prevOf()));
                 return true;
             }
 
@@ -1521,11 +1590,13 @@ window.TaskitatorComponents = Object.freeze({
                 const range = sel.getRangeAt(0);
                 const node = range.startContainer;
                 if (node.nodeType !== Node.TEXT_NODE) { closeMenu(); return; }
+                releaseDismissed(div);
                 const textBeforeCaret = node.textContent.substring(0, range.startOffset);
                 if (!textBeforeCaret.endsWith(' ')) { updateMenu(div, contextType); return; }
                 closeMenu();
+                if (node.parentElement?.closest('.nlp-dismissed')) return;   // typing inside dismissed words never makes a card
                 const match = textBeforeCaret.match(window.TaskitatorNlpMatch.TOKEN);
-                if (!match) { tryDate(node, textBeforeCaret, range.startOffset, contextType, div); return; }
+                if (!match) { tryDate(node, range.startOffset, contextType, div); return; }
                 const rawToken = match[1];
                 const { kind, resolved } = resolveToken(rawToken);
                 if (!resolved) return;   // unknown names stay as plain text
@@ -1699,8 +1770,16 @@ window.TaskitatorComponents = Object.freeze({
                         }
                     }
                     
-                    const textNode = document.createTextNode(raw + '\u00A0');
-                    chip.parentNode.replaceChild(textNode, chip);
+                    if (type === 'date') {
+                        // Phase 7.17.1: the full words come back, marked so they never turn into a card again until edited.
+                        const span = document.createElement('span');
+                        span.className = 'nlp-dismissed'; span.setAttribute('data-raw', raw); span.textContent = raw;
+                        chip.parentNode.insertBefore(document.createTextNode('\u00A0'), chip.nextSibling);
+                        chip.parentNode.replaceChild(span, chip);
+                    } else {
+                        const textNode = document.createTextNode(raw + '\u00A0');
+                        chip.parentNode.replaceChild(textNode, chip);
+                    }
                     
                     div.focus();
                     const sel = window.getSelection();
@@ -1820,7 +1899,7 @@ window.TaskitatorComponents = Object.freeze({
             const keep = new Set(['editTitleGroup', 'editDescGroup', 'editSubtasksGroup']);
             const parts = [...box.querySelectorAll(':scope > .form-group, :scope > fieldset, :scope > .ai-audit-card, :scope > #recurrenceTaskControls')].filter(e => !keep.has(e.id));
             const sub = document.getElementById('editSubtasksGroup');
-            for (const sel of ['.subtask-head-tools', '.auto-create-wrap', '.quick-subtask-row', '#detailConsecutiveNotice', '.subtask-sort-tools']) { const e = sub?.querySelector(sel); if (e) parts.push(e); }
+            for (const sel of ['.subtask-head-tools', '.quick-subtask-row', '.quick-input-chips', '#detailConsecutiveNotice', '.subtask-sort-tools']) { const e = sub?.querySelector(sel); if (e) parts.push(e); }
             for (const e of parts) { e.inert = on; e.classList.toggle('done-locked', on); }
             box.classList.toggle('is-done-locked', on);
             const note = document.getElementById('detailDoneNote');
@@ -2076,6 +2155,23 @@ window.TaskitatorComponents = Object.freeze({
                 open.title = 'Open subtask';
                 open.addEventListener('click', () => openTaskDetailModal(child.id, triggerRenderFn, { origin: detailOrigin }));
                 sLi.appendChild(open);
+                // Phase 7.17.1: a subtask added here and not saved yet (one by one or by a consecutive range) can be removed.
+                if (!saved && !manualSort) {
+                    const rm = document.createElement('button');
+                    rm.type = 'button'; rm.className = 'detail-sub-remove'; rm.textContent = '✕';
+                    rm.setAttribute?.('aria-label', 'Remove subtask'); rm.title = 'Remove subtask';
+                    rm.addEventListener('click', e => {
+                        e.stopPropagation();
+                        const all = host.tasks.getAll(), gone = new Set([child.id]);
+                        let grew = true;
+                        while (grew) { grew = false; for (const t of all) if (!gone.has(t.id) && gone.has(t.parent_id) && !liveTask(t.id)) { gone.add(t.id); grew = true; } }
+                        for (let k = all.length - 1; k >= 0; k--) if (gone.has(all[k].id) && !liveTask(all[k].id)) all.splice(k, 1);
+                        host.tasks.save();
+                        refreshDetailSubtaskList(parentId, triggerRenderFn);
+                        if (typeof triggerRenderFn === 'function') triggerRenderFn(); else host.view?.refresh?.();
+                    });
+                    sLi.appendChild(rm);
+                }
                 // Phase 7.10: removable chips for the subtask's own priority, project and tags; removing one resets it on this subtask only.
                 if (typeof window.TaskitatorQuickChips === 'function') {
                     const parentRef = host.tasks.getAll().find(t => t.id === parentId), baseProject = parentRef?.project_id || 'inbox';
@@ -2260,7 +2356,7 @@ window.TaskitatorComponents = Object.freeze({
                 if (clearBtn) { clearBtn.hidden = !input.value; clearBtn.onclick = () => { input.value = ''; clearBtn.hidden = true; }; }
                 input.onchange = () => { if (clearBtn) clearBtn.hidden = !input.value; };
             }}
-            if (detailQuickSubtaskInput) { detailQuickSubtaskInput.value = ''; detailQuickSubtaskInput._quickGeneration = (detailQuickSubtaskInput._quickGeneration || 0) + 1; }
+            if (detailQuickSubtaskInput) { detailQuickSubtaskInput.value = ''; detailQuickSubtaskInput._quickGeneration = (detailQuickSubtaskInput._quickGeneration || 0) + 1; detailQuickSubtaskInput._quickChips?.clear(); }
 
             editModalSelectedTags.clear();
             (task.tags || []).forEach(t => editModalSelectedTags.add(t));
@@ -2461,7 +2557,7 @@ window.TaskitatorComponents = Object.freeze({
             if (subtaskList) subtaskList.innerHTML = '';
 
             const createQuickSubInput = document.getElementById('createQuickSubtaskInput');
-            if (createQuickSubInput) { createQuickSubInput.value = ''; createQuickSubInput._quickGeneration = (createQuickSubInput._quickGeneration || 0) + 1; }
+            if (createQuickSubInput) { createQuickSubInput.value = ''; createQuickSubInput._quickGeneration = (createQuickSubInput._quickGeneration || 0) + 1; createQuickSubInput._quickChips?.clear(); }
 
             const dueIn = document.getElementById('taskDueDateInput');
             if (dueIn) {
@@ -2830,23 +2926,21 @@ window.TaskitatorComponents = Object.freeze({
                 });
             }
 
-            // Phase 6.5: Auto create. One Pro check, one in-app confirm by size (Phase 7.17 tiers), then the caller's create() runs once for the whole range.
-            async function autoCreateRange({ input, raw, generation, noticeEl, consecutiveCb, autoCb, create }) {
+            // Phase 7.17.1: consecutive ranges (Auto create is gone). Consecutive must be ticked (Pro). A mistake, or a priority or
+            // project that doesn't exist, keeps the whole text as one plain subtask. One Pro check, one in-app confirm by size.
+            async function consecutiveRange({ input, raw, extra, generation, noticeEl, consecutiveCb, create, plain, done }) {
                 const show = msg => { if (noticeEl) { noticeEl.textContent = msg; noticeEl.style.display = 'block'; } };
                 const restore = () => { if (generation === input._quickGeneration && input.value === '') input.value = raw; };
-                if (!consecutiveCb?.checked || !autoCb?.checked) {
-                    show(consecutiveCb?.checked ? 'Turn on Auto create to create this range. Nothing was created.' : 'Tick Consecutive, then Auto create, to create a range. Nothing was created.');
-                    restore();
-                    return;
-                }
-                const exp = SmartCriteriaEngine.expandConsecutiveRange(raw);
-                if (!exp.ok) { show(exp.error); restore(); return; }
+                if (!consecutiveCb?.checked) { show('Tick Consecutive to create a range. Nothing was created.'); restore(); return; }
+                const exp = SmartCriteriaEngine.expandConsecutiveRange(raw, extra);
+                if (exp.tooMany) { show(`A range can make up to ${SmartCriteriaEngine.RANGE_MAX} subtasks at once. Nothing was created.`); restore(); return; }
+                const unknown = exp.ok && exp.tokens.some(t => (t[0] === '!' || t[0] === '#') && !nlpEntryFor(t));
+                if (!exp.ok || unknown) { plain(); done(); show('That range could not be read, so it was added as plain text.'); return; }
                 input._pendingConsecutiveText = raw;
                 try {
                     const check = await grantConsecutive();
-                    if (!autoCb.checked) { restore(); return; }
                     if (!check.allowed) {
-                        if (check.status !== 'error') autoCb.checked = false;
+                        if (check.status !== 'error') consecutiveCb.checked = false;
                         show(check.message);
                         restore();
                         return;
@@ -2863,10 +2957,60 @@ window.TaskitatorComponents = Object.freeze({
                     }
                     if (noticeEl) { noticeEl.style.display = 'none'; noticeEl.textContent = ''; }
                     create(exp.items);
+                    done();
                 } finally {
                     if (input._pendingConsecutiveText === raw) delete input._pendingConsecutiveText;
                     input.focus?.();
                 }
+            }
+            // Phase 7.17.1: the quick subtask fields turn !priority, #project, @tag, $$ and && into cards on space (like the
+            // Create Task rows). Cards sit under the field; removing one puts its text back. On Enter the cards' tokens are
+            // added to the text, so creation parses them exactly as before.
+            function quickInputChips(input, box, parentDue) {
+                const st = { bonus: false, priority: null, project: null, tags: [], parent: false };
+                const putBack = raw => { const t = input.value.replace(/\s+$/, ''); input.value = (t ? t + ' ' : '') + raw; input.focus?.(); };
+                const draw = () => {
+                    if (!box?.replaceChildren) return;
+                    box.replaceChildren();
+                    const mk = (cls, html, onRemove) => {
+                        const span = document.createElement('span');
+                        span.className = 'nlp-chip ' + cls; span.setAttribute('contenteditable', 'false');
+                        span.innerHTML = html + ' <button type="button" class="nlp-chip-remove" aria-label="Remove">&times;</button>';
+                        span.querySelector('button').addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); onRemove(); draw(); });
+                        box.appendChild(span);
+                    };
+                    if (st.bonus) mk('nlp-bonus', '<svg class="tk-ic" aria-hidden="true" focusable="false"><use href="#ic-bonus"></use></svg> Bonus', () => { st.bonus = false; putBack('$$'); });
+                    quickChipNodes({ priority_id: st.priority?.value, project_id: st.project?.value, tags: st.tags.map(t => t.value) }, { priority: null, project: null }, (kind, value) => {
+                        if (kind === 'tag') { const t = st.tags.find(x => x.value === value); st.tags = st.tags.filter(x => x !== t); if (t) putBack(t.raw); }
+                        else { const e = st[kind]; st[kind] = null; if (e) putBack(e.raw); }
+                        draw();
+                    }).forEach(n => box.appendChild(n));
+                    if (st.parent) mk('nlp-date', '<svg class="tk-ic" aria-hidden="true" focusable="false"><use href="#ic-calendar"></use></svg> Parent date', () => { st.parent = false; putBack('&&'); });
+                    box.hidden = !box.childNodes.length;
+                };
+                input.addEventListener('keydown', e => {
+                    if (e.key !== ' ' || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
+                    const pos = input.selectionStart ?? input.value.length;
+                    const m = input.value.slice(0, pos).match(/(?:^|\s)(\$\$|&&|[#!@][\p{L}\p{N}\p{M}_.\-]+)$/u);
+                    if (!m) return;
+                    // A token inside a consecutive range ({num==...[1-4:!1]}) is part of the range, not a card.
+                    if (/\{num==[^}]*$/i.test(input.value.slice(0, pos))) return;
+                    const entry = m[1] === '&&' ? (parentDue() ? { kind: 'parent', raw: '&&' } : null) : nlpEntryFor(m[1]);
+                    if (!entry) return;
+                    e.preventDefault();
+                    const start = pos - m[1].length;
+                    input.value = input.value.slice(0, start) + input.value.slice(pos);
+                    input.setSelectionRange?.(start, start);
+                    if (entry.kind === 'bonus') st.bonus = true;
+                    else if (entry.kind === 'parent') st.parent = true;
+                    else if (entry.kind === 'tag') { if (entry.isNew) host.catalogs.addTag(entry.value); if (!st.tags.some(t => t.value === entry.value)) st.tags.push(entry); }
+                    else st[entry.kind] = entry;
+                    draw();
+                });
+                return {
+                    tokens: () => [st.bonus && '$$', st.priority?.raw, st.project?.raw, ...st.tags.map(t => t.raw), st.parent && '&&'].filter(Boolean),
+                    clear: () => { st.bonus = false; st.priority = null; st.project = null; st.tags = []; st.parent = false; draw(); }
+                };
             }
             const buildDetailSubtask = (rawInput, parentTask, id, createdAt) => {
                 const quick = quickParse(rawInput);
@@ -2886,7 +3030,7 @@ window.TaskitatorComponents = Object.freeze({
                     priority_id: quick.priority ? quick.priority.id : host.catalogs.lowestPriority(),
                     project_id: quick.project ? quick.project.id : (parentTask.project_id || 'inbox'),
                     status: 'active',
-                    due_date: quick.due || '',
+                    due_date: quick.parent ? (document.getElementById('editTaskDueDate')?.value || parentTask.due_date || '') : '',
                     ai_locked: false,
                     proof_criteria: resolvedCriteria,
                     raw_proof_criteria: templateCriteria,
@@ -2922,10 +3066,9 @@ window.TaskitatorComponents = Object.freeze({
                 }
                 const q = M.parseQuick(raw, host.catalogs, n => window.TaskitatorI18n?.translateText?.(n) || n);
                 q.newTags.forEach(t => host.catalogs.addTag(t));
-                // Phase 7.17: the first date phrase sets the subtask's due date and leaves the title.
-                q.due = null; q.dueRaw = null;
-                const hit = window.TaskitatorNlpDate?.find(q.text, host.clock.today());
-                if (hit) { q.due = hit.date; q.dueRaw = hit.raw; q.text = (q.text.slice(0, hit.start) + ' ' + q.text.slice(hit.end)).replace(/\s+/g, ' ').trim(); }
+                // Phase 7.17.1: no date words in quick subtasks (yet). && = "same date as the parent".
+                q.parent = /(?:^|\s)&&(?=\s|$)/.test(q.text);
+                if (q.parent) q.text = q.text.replace(/(?:^|\s)&&(?=\s|$)/g, ' ').replace(/\s+/g, ' ').trim();
                 return q;
             };
             // Phase 7.14: resolves one typed token exactly as the parser does. Returns {kind, value, raw} or null (unknown names stay text).
@@ -2958,7 +3101,7 @@ window.TaskitatorComponents = Object.freeze({
                     if (p) chip('nlp-proj', 'proj', `<span>${esc(p.icon || '')}</span> ${esc(p.name)}`, 'project');
                 }
                 for (const t of v.tags || []) chip('nlp-tag', 'tag', `# ${esc(t)}`, 'tag', t);
-                if (v.due) chip('nlp-date', 'date', `<svg class="tk-ic" aria-hidden="true" focusable="false"><use href="#ic-calendar"></use></svg> ${esc(v.due)}`, 'date', v.due);
+                if (v.parent) chip('nlp-date', 'date', `<svg class="tk-ic" aria-hidden="true" focusable="false"><use href="#ic-calendar"></use></svg> Parent date`, 'parent', null);
                 return nodes;
             };
             const addBuilderItem = (rawText) => {
@@ -2969,7 +3112,7 @@ window.TaskitatorComponents = Object.freeze({
                 div.style.flexWrap = 'wrap';
                 const q = quickParse(rawText);
                 // Phase 7.10: the parsed values live on the row (not in the text); chips under the row remove them one by one.
-                div._quick = { bonus: q.bonus, priority_id: q.priority ? q.priority.id : null, project_id: q.project ? q.project.id : null, tags: q.tags.slice(), due: q.due || null, raw: q.due ? [{ kind: 'date', value: q.due, raw: q.dueRaw }] : [] };
+                div._quick = { bonus: q.bonus, priority_id: q.priority ? q.priority.id : null, project_id: q.project ? q.project.id : null, tags: q.tags.slice(), parent: q.parent, raw: q.parent ? [{ kind: 'parent', value: null, raw: '&&' }] : [] };
                 // Phase 7.14: the literal token behind each resolved value, so removing its chip can put it back into the text.
                 {
                     const M = window.TaskitatorNlpMatch || globalThis.TaskitatorNlpMatch;
@@ -2995,9 +3138,9 @@ window.TaskitatorComponents = Object.freeze({
                         b.querySelector('button').addEventListener('click', e => { e.preventDefault(); restoreRaw('bonus', null); v.bonus = false; drawChips(); });
                         chipsEl.appendChild(b);
                     }
-                    quickChipNodes({ priority_id: v.priority_id, project_id: v.project_id, tags: v.tags, due: v.due }, { priority: null, project: null }, (kind, value) => {
+                    quickChipNodes({ priority_id: v.priority_id, project_id: v.project_id, tags: v.tags, parent: v.parent }, { priority: null, project: null }, (kind, value) => {
                         restoreRaw(kind, value);
-                        if (kind === 'tag') v.tags = v.tags.filter(t => t !== value); else if (kind === 'date') v.due = null; else v[kind + '_id'] = null;
+                        if (kind === 'tag') v.tags = v.tags.filter(t => t !== value); else if (kind === 'parent') v.parent = false; else v[kind + '_id'] = null;
                         drawChips();
                     }).forEach(n => chipsEl.appendChild(n));
                     chipsEl.hidden = !chipsEl.childNodes.length;
@@ -3016,20 +3159,10 @@ window.TaskitatorComponents = Object.freeze({
                 titleInput.addEventListener('keydown', e => {
                     if (e.key !== ' ' || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
                     const pos = titleInput.selectionStart ?? titleInput.value.length;
-                    const m = titleInput.value.slice(0, pos).match(/(?:^|\s)(\$\$|[#!@][\p{L}\p{N}\p{M}_.\-]+)$/u);
-                    if (!m) {
-                        // Phase 7.17: a date phrase before the caret becomes the row's date chip.
-                        const hit = window.TaskitatorNlpDate?.tail(titleInput.value.slice(0, pos), host.clock.today());
-                        if (!hit) return;
-                        e.preventDefault();
-                        titleInput.value = (titleInput.value.slice(0, hit.start) + titleInput.value.slice(pos)).replace(/\s+$/, ' ');
-                        titleInput.setSelectionRange(hit.start, hit.start);
-                        const v = div._quick;
-                        v.due = hit.date; v.raw = v.raw.filter(x => x.kind !== 'date'); v.raw.push({ kind: 'date', value: hit.date, raw: hit.raw });
-                        drawChips();
-                        return;
-                    }
-                    const entry = nlpEntryFor(m[1]);
+                    const m = titleInput.value.slice(0, pos).match(/(?:^|\s)(\$\$|&&|[#!@][\p{L}\p{N}\p{M}_.\-]+)$/u);
+                    if (!m) return;
+                    // Phase 7.17.1: && = the parent's date (only while the parent has one).
+                    const entry = m[1] === '&&' ? (document.getElementById('taskDueDateInput')?.value ? { kind: 'parent', value: null, raw: '&&' } : null) : nlpEntryFor(m[1]);
                     if (!entry) return;
                     e.preventDefault();
                     const start = pos - m[1].length;
@@ -3037,6 +3170,7 @@ window.TaskitatorComponents = Object.freeze({
                     titleInput.setSelectionRange(start, start);
                     const v = div._quick;
                     if (entry.kind === 'bonus') { v.bonus = true; v.raw = v.raw.filter(x => x.kind !== 'bonus'); }
+                    else if (entry.kind === 'parent') { v.parent = true; v.raw = v.raw.filter(x => x.kind !== 'parent'); }
                     else if (entry.kind === 'priority') { v.priority_id = entry.value; v.raw = v.raw.filter(x => x.kind !== 'priority'); }
                     else if (entry.kind === 'project') { v.project_id = entry.value; v.raw = v.raw.filter(x => x.kind !== 'project'); }
                     else {
@@ -3052,142 +3186,78 @@ window.TaskitatorComponents = Object.freeze({
             };
 
             // Dual-Panel Sequential Quick-Subtask Inputs (Enter commits, maintains focus, consecutive auto-increment)
+            // Phase 7.17.1: shared by both panels. The field's text plus its cards' tokens make the subtask; a consecutive
+            // single number ({num==3}) refills the field with the next number and keeps the cards.
+            const bindQuickSubtaskInput = ({ input, chips, noticeId, toggleId, ready, addOne, addMany }) => {
+                input.addEventListener('input', () => { input._quickGeneration = (input._quickGeneration || 0) + 1; });
+                input.addEventListener('keydown', async (e) => {
+                    if (e.key !== 'Enter' || e.isComposing) return;
+                    e.preventDefault();
+                    e.stopPropagation?.();
+                    e.stopImmediatePropagation?.();
+                    if (!ready()) return;
+                    const text = input.value.trim(), extra = chips.tokens();
+                    if (!text && !extra.length) return;
+                    if (input._pendingConsecutiveText === text) return;
+                    const full = [text, ...extra].join(' ').trim();
+                    const generation = input._quickGeneration = (input._quickGeneration || 0) + 1;
+                    // Consume submitted title synchronously before any async Pro entitlement check
+                    input.value = '';
+                    input.focus();
+                    const noticeEl = document.getElementById(noticeId), consecutiveCb = document.getElementById(toggleId);
+                    if (SmartCriteriaEngine.hasRangePattern(text)) {
+                        await consecutiveRange({ input, raw: text, extra, generation, noticeEl, consecutiveCb,
+                            create: items => addMany(items), plain: () => addOne(full), done: () => chips.clear() });
+                        return;
+                    }
+                    addOne(full);
+                    if (consecutiveCb && consecutiveCb.checked && /\{num==\d+\}/i.test(text)) {
+                        input._pendingConsecutiveText = text;
+                        try {
+                            const check = await grantConsecutive();
+                            if (generation !== input._quickGeneration || !consecutiveCb.checked) return;
+                            if (check.allowed) {
+                                if (noticeEl) { noticeEl.style.display = 'none'; noticeEl.textContent = ''; }
+                                if (input.value === '') input.value = SmartCriteriaEngine.incrementConsecutiveNum(text);
+                            } else {
+                                chips.clear();
+                                if (check.status !== 'error') consecutiveCb.checked = false;
+                                if (noticeEl) { noticeEl.textContent = check.message; noticeEl.style.display = 'block'; }
+                            }
+                        } finally {
+                            if (input._pendingConsecutiveText === text) delete input._pendingConsecutiveText;
+                        }
+                    } else chips.clear();
+                });
+            };
             const detailQuickSubtaskInput = document.getElementById('detailQuickSubtaskInput');
             if (detailQuickSubtaskInput) {
-                detailQuickSubtaskInput.addEventListener('input', () => { detailQuickSubtaskInput._quickGeneration = (detailQuickSubtaskInput._quickGeneration || 0) + 1; });
-                detailQuickSubtaskInput.addEventListener('keydown', async (e) => {
-                    if (e.key === 'Enter') {
-                        if (e.isComposing) return;
-                        e.preventDefault();
-                        e.stopPropagation?.();
-                        e.stopImmediatePropagation?.();
-                        if (!activeDetailTaskId) return;
-
-                        let rawSubInput = detailQuickSubtaskInput.value.trim();
-                        if (!rawSubInput) return;
-                        if (detailQuickSubtaskInput._pendingConsecutiveText === rawSubInput) return;
-
-                        const parentTask = host.tasks.getAll().find(t => t.id === activeDetailTaskId);
+                const detailParent = () => host.tasks.getAll().find(t => t.id === activeDetailTaskId);
+                const chips = detailQuickSubtaskInput._quickChips = quickInputChips(detailQuickSubtaskInput, document.getElementById('detailQuickSubtaskChips'),
+                    () => document.getElementById('editTaskDueDate')?.value || detailParent()?.due_date || '');
+                bindQuickSubtaskInput({
+                    input: detailQuickSubtaskInput, chips, noticeId: 'detailConsecutiveNotice', toggleId: 'detailConsecutiveToggle',
+                    ready: () => Boolean(activeDetailTaskId && detailParent()),
+                    addOne: raw => {
+                        const parentTask = detailParent();
                         if (!parentTask) return;
-
-                        const generation = detailQuickSubtaskInput._quickGeneration = (detailQuickSubtaskInput._quickGeneration || 0) + 1;
-                        // Consume submitted title synchronously before any async Pro entitlement check
-                        detailQuickSubtaskInput.value = '';
-                        detailQuickSubtaskInput.focus();
-
-                        // Phase 6.5: a range ({num==1-15}) is Auto create: never a literal subtask.
-                        if (SmartCriteriaEngine.hasRangePattern(rawSubInput)) {
-                            await autoCreateRange({
-                                input: detailQuickSubtaskInput, raw: rawSubInput, generation,
-                                noticeEl: document.getElementById('detailConsecutiveNotice'),
-                                consecutiveCb: document.getElementById('detailConsecutiveToggle'),
-                                autoCb: document.getElementById('detailAutoCreateToggle'),
-                                create: items => createDetailBatch(items, parentTask)
-                            });
-                            return;
-                        }
-
-                        const newTaskId = 'task_' + Date.now() + '_' + Math.random().toString(36).substr(2, 4);
-                        const newSubtask = buildDetailSubtask(rawSubInput, parentTask, newTaskId, new Date().toISOString());
-
-                        host.tasks.getAll().push(newSubtask);
+                        host.tasks.getAll().push(buildDetailSubtask(raw, parentTask, 'task_' + Date.now() + '_' + Math.random().toString(36).substr(2, 4), new Date().toISOString()));
                         host.tasks.save();
-
-                        const taskDetailModal = document.getElementById('taskDetailModal');
-                        refreshDetailSubtaskList(activeDetailTaskId, taskDetailModal?._customRenderFn);
-
-                        if (typeof taskDetailModal?._customRenderFn === 'function') {
-                            taskDetailModal._customRenderFn();
-                        } else {
-                            host.view.refresh();
-                        }
-
-                        const consecutiveCb = document.getElementById('detailConsecutiveToggle');
-                        const noticeEl = document.getElementById('detailConsecutiveNotice');
-                        if (consecutiveCb && consecutiveCb.checked && /\{num==\d+\}/i.test(rawSubInput)) {
-                            detailQuickSubtaskInput._pendingConsecutiveText = rawSubInput;
-                            try {
-                                const check = await grantConsecutive();
-                                if (generation !== detailQuickSubtaskInput._quickGeneration || !consecutiveCb.checked) return;
-                                if (check.allowed) {
-                                    if (noticeEl) { noticeEl.style.display = 'none'; noticeEl.textContent = ''; }
-                                    if (detailQuickSubtaskInput.value === '') {
-                                        detailQuickSubtaskInput.value = SmartCriteriaEngine.incrementConsecutiveNum(rawSubInput);
-                                    }
-                                } else {
-                                    if (check.status !== 'error') consecutiveCb.checked = false;
-                                    if (noticeEl) {
-                                        noticeEl.textContent = check.message;
-                                        noticeEl.style.display = 'block';
-                                    }
-                                }
-                            } finally {
-                                if (detailQuickSubtaskInput._pendingConsecutiveText === rawSubInput) {
-                                    delete detailQuickSubtaskInput._pendingConsecutiveText;
-                                }
-                            }
-                        }
-                    }
+                        refreshDetailAfterAdd();
+                    },
+                    addMany: items => { const parentTask = detailParent(); if (parentTask) createDetailBatch(items, parentTask); }
                 });
             }
 
             const createQuickSubtaskInput = document.getElementById('createQuickSubtaskInput');
             if (createQuickSubtaskInput) {
-                createQuickSubtaskInput.addEventListener('input', () => { createQuickSubtaskInput._quickGeneration = (createQuickSubtaskInput._quickGeneration || 0) + 1; });
-                createQuickSubtaskInput.addEventListener('keydown', async (e) => {
-                    if (e.key === 'Enter') {
-                        if (e.isComposing) return;
-                        e.preventDefault();
-                        e.stopPropagation?.();
-                        const rawText = createQuickSubtaskInput.value.trim();
-                        if (!rawText) return;
-                        if (createQuickSubtaskInput._pendingConsecutiveText === rawText) return;
-
-                        const generation = createQuickSubtaskInput._quickGeneration = (createQuickSubtaskInput._quickGeneration || 0) + 1;
-                        // Consume submitted title synchronously before any async Pro entitlement check
-                        createQuickSubtaskInput.value = '';
-                        createQuickSubtaskInput.focus();
-
-                        // Phase 6.5: a range ({num==1-15}) is Auto create: never a literal subtask.
-                        if (SmartCriteriaEngine.hasRangePattern(rawText)) {
-                            await autoCreateRange({
-                                input: createQuickSubtaskInput, raw: rawText, generation,
-                                noticeEl: document.getElementById('createConsecutiveNotice'),
-                                consecutiveCb: document.getElementById('createConsecutiveToggle'),
-                                autoCb: document.getElementById('createAutoCreateToggle'),
-                                create: items => items.forEach(addBuilderItem)
-                            });
-                            return;
-                        }
-
-                        addBuilderItem(rawText);
-
-                        const consecutiveCb = document.getElementById('createConsecutiveToggle');
-                        const noticeEl = document.getElementById('createConsecutiveNotice');
-                        if (consecutiveCb && consecutiveCb.checked && /\{num==\d+\}/i.test(rawText)) {
-                            createQuickSubtaskInput._pendingConsecutiveText = rawText;
-                            try {
-                                const check = await grantConsecutive();
-                                if (generation !== createQuickSubtaskInput._quickGeneration || !consecutiveCb.checked) return;
-                                if (check.allowed) {
-                                    if (noticeEl) { noticeEl.style.display = 'none'; noticeEl.textContent = ''; }
-                                    if (createQuickSubtaskInput.value === '') {
-                                        createQuickSubtaskInput.value = SmartCriteriaEngine.incrementConsecutiveNum(rawText);
-                                    }
-                                } else {
-                                    if (check.status !== 'error') consecutiveCb.checked = false;
-                                    if (noticeEl) {
-                                        noticeEl.textContent = check.message;
-                                        noticeEl.style.display = 'block';
-                                    }
-                                }
-                            } finally {
-                                if (createQuickSubtaskInput._pendingConsecutiveText === rawText) {
-                                    delete createQuickSubtaskInput._pendingConsecutiveText;
-                                }
-                            }
-                        }
-                    }
+                const chips = createQuickSubtaskInput._quickChips = quickInputChips(createQuickSubtaskInput, document.getElementById('createQuickSubtaskChips'),
+                    () => document.getElementById('taskDueDateInput')?.value || '');
+                bindQuickSubtaskInput({
+                    input: createQuickSubtaskInput, chips, noticeId: 'createConsecutiveNotice', toggleId: 'createConsecutiveToggle',
+                    ready: () => true,
+                    addOne: raw => addBuilderItem(raw),
+                    addMany: items => items.forEach(addBuilderItem)
                 });
             }
 
@@ -3222,41 +3292,15 @@ window.TaskitatorComponents = Object.freeze({
             };
             bindConsecutiveToggle('createConsecutiveToggle', 'createConsecutiveNotice', 'createQuickSubtaskInput');
             bindConsecutiveToggle('detailConsecutiveToggle', 'detailConsecutiveNotice', 'detailQuickSubtaskInput');
-            // Phase 6.5: Auto create sits under Consecutive (CSS shows it while Consecutive is ticked). Ticking Consecutive
-            // always starts with Auto create off; unticking turns it off. Ticking Auto create runs the same Pro check.
-            const bindAutoCreateToggle = (autoId, consecutiveId, noticeId, inputId) => {
-                const autoEl = document.getElementById(autoId), consecutiveEl = document.getElementById(consecutiveId), noticeEl = document.getElementById(noticeId);
-                if (!autoEl || !consecutiveEl) return;
-                autoEl.disabled = true;
-                consecutiveEl.addEventListener('change', () => { autoEl.checked = false; });
-                autoEl.addEventListener('change', async () => {
-                    if (!autoEl.checked) return;
-                    const check = await grantConsecutive();
-                    if (check.allowed) {
-                        if (noticeEl) { noticeEl.style.display = 'none'; noticeEl.textContent = ''; }
-                        // Phase 7.10: ticking adds -Y after the number once ({num==X} becomes {num==X-Y}); the user changes Y.
-                        const field = inputId && document.getElementById(inputId);
-                        if (field && autoEl.checked) {
-                            field.value = field.value.replace(/\{num==(\d+)\}/i, (m, x) => `{num==${x}-${Number(x) + 4}}`);
-                            field.focus?.();
-                        }
-                    }
-                    else {
-                        autoEl.checked = false;
-                        if (noticeEl) { noticeEl.textContent = check.message; noticeEl.style.display = 'block'; }
-                    }
-                });
-            };
-            bindAutoCreateToggle('createAutoCreateToggle', 'createConsecutiveToggle', 'createConsecutiveNotice', 'createQuickSubtaskInput');
-            bindAutoCreateToggle('detailAutoCreateToggle', 'detailConsecutiveToggle', 'detailConsecutiveNotice', 'detailQuickSubtaskInput');
-            // Phase 6.5: "?" panel next to the subtasks label explains Consecutive and Auto create step by step.
+            // Phase 6.5 "?" panel next to the subtasks label. Phase 7.17.1: ranges, lists and parameters (Auto create is gone).
             const consecutiveHelpHtml = '<ol class="consec-steps">' +
                 '<li><b>Tick Consecutive</b> (Pro) beside the subtask field.</li>' +
-                '<li><b>Type a title with a number</b>, like <code>Lesson {num==1}</code>, and press Enter or +. The field refills with <code>Lesson {num==2}</code>, so keep pressing Enter.</li>' +
-                '<li><b>Auto create</b> (Pro) appears under Consecutive. Tick it, type a range like <code>Lesson {num==1-5_3}</code> and press Enter once.</li></ol>' +
-                '<div class="consec-demo"><code>Lesson {num==1-5_3}</code><span class="consec-demo-label">creates</span>' +
-                '<div class="consec-demo-out"><span>Lesson 1</span><span>Lesson 2</span><span class="is-skip">Lesson 3</span><span>Lesson 4</span><span>Lesson 5</span></div></div>' +
-                '<p>Skips go after underscores (<code>_3</code>, <code>_5_7</code>). A skip outside the range, or equal to the first or last number, is ignored. Large ranges ask first. Without Auto create ticked, a range creates nothing.</p>';
+                '<li><b>One at a time:</b> type <code>Lesson {num==1}</code> and press Enter. The field refills with <code>Lesson {num==2}</code>.</li>' +
+                '<li><b>Many at once:</b> write numbers and ranges with commas, like <code>Lesson {num==1,2,4-6}</code>, and press Enter once.</li>' +
+                '<li><b>Parameters per part:</b> add <code>[part:parameters]</code> after a comma. Parameters (<code>!priority</code>, <code>@tag</code>, <code>#project</code>, <code>$$</code>) are separated by commas; parts by an underscore.</li></ol>' +
+                '<div class="consec-demo"><code>Lesson {num==1-4,[1-2:!1,@school_3-4:!3]}</code><span class="consec-demo-label">creates</span>' +
+                '<div class="consec-demo-out"><span>Lesson 1 · !1 @school</span><span>Lesson 2 · !1 @school</span><span>Lesson 3 · !3</span><span>Lesson 4 · !3</span></div></div>' +
+                '<p>No spaces inside <code>{ }</code>. Two priorities or projects for one number: the first written wins for that number. A mistake, or a priority or project that doesn\'t exist, keeps the text as one plain subtask. Large ranges ask first.</p>';
             for (const [btnId, helpId] of [['createConsecHelpBtn', 'createConsecHelp'], ['detailConsecHelpBtn', 'detailConsecHelp']]) {
                 const btn = document.getElementById(btnId), help = document.getElementById(helpId);
                 if (!btn || !help) continue;
@@ -3270,7 +3314,7 @@ window.TaskitatorComponents = Object.freeze({
             for(const id of ['createQuickSubtaskInput','detailQuickSubtaskInput']){const input=document.getElementById(id);if(input){input.setAttribute?.('enterkeyhint','done');input.addEventListener('beforeinput',e=>{if(e.inputType==='insertLineBreak'&&!e.isComposing){e.preventDefault();input.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));}});}}
             void refreshConsecutive();
             let proExpiry=null;
-            window.addEventListener('taskitator-pro-status',event=>{clearTimeout(proExpiry);const s=event.detail,allowed=s?.isPro===true&&s.status==='active'&&(s.expires_at===null||s.expires_at>Date.now());for(const id of ['createConsecutiveToggle','detailConsecutiveToggle','createAutoCreateToggle','detailAutoCreateToggle']){const e=document.getElementById(id);if(e){e.disabled=!allowed;if(!allowed)e.checked=false;}}if(allowed&&s.expires_at!==null)proExpiry=setTimeout(()=>{void refreshConsecutive();},Math.min(2147483647,s.expires_at-Date.now()));});
+            window.addEventListener('taskitator-pro-status',event=>{clearTimeout(proExpiry);const s=event.detail,allowed=s?.isPro===true&&s.status==='active'&&(s.expires_at===null||s.expires_at>Date.now());for(const id of ['createConsecutiveToggle','detailConsecutiveToggle']){const e=document.getElementById(id);if(e){e.disabled=!allowed;if(!allowed)e.checked=false;}}if(allowed&&s.expires_at!==null)proExpiry=setTimeout(()=>{void refreshConsecutive();},Math.min(2147483647,s.expires_at-Date.now()));});
             window.addEventListener('beforeunload',e=>{if(dirty()){e.preventDefault();e.returnValue='';}});
             document.addEventListener('keydown',e=>{if(e.key==='Escape'&&draft&&document.getElementById('taskDetailModal')?.classList.contains('open')){e.preventDefault();e.stopImmediatePropagation();if(discardDraft()){document.getElementById('taskDetailModal').classList.remove('open');activeDetailTaskId=null;}}},true);
             document.addEventListener('click',e=>{if(!draft)return;const link=e.target.closest?.('a[href]');if(link&&!discardDraft()){e.preventDefault();e.stopImmediatePropagation();}},true);
@@ -3370,7 +3414,7 @@ window.TaskitatorComponents = Object.freeze({
                 document.getElementById(buttonId)?.addEventListener('click', () => {
                     const input = document.getElementById(inputId);
                     input?.focus();
-                    if (input?.value.trim()) input.dispatchEvent(new KeyboardEvent('keydown', {key:'Enter', bubbles:true, cancelable:true}));
+                    if (input?.value.trim() || input?._quickChips?.tokens().length) input.dispatchEvent(new KeyboardEvent('keydown', {key:'Enter', bubbles:true, cancelable:true}));
                 });
             }
 
@@ -3804,7 +3848,7 @@ window.TaskitatorComponents = Object.freeze({
                                     priority_id: qv.priority_id || host.catalogs.lowestPriority(),
                                     project_id: qv.project_id || assignedProject,
                                     status: 'active',
-                                    due_date: qv.due || '',
+                                    due_date: qv.parent ? (newTask.due_date || '') : '',   // Phase 7.17.1: && = the parent's date
                                     ai_locked: false,
                                     proof_criteria: '',
                                     raw_proof_criteria: '',

@@ -2,7 +2,7 @@
 
 Taskitator is a browser task manager with nested tasks, projects, scheduled and flexible breaks, offline personal editing, proof-based completion, a focus timer, an AI Copilot, cloud synchronization, phone-blocking integration, and collaborative workspaces called **Universes**. The frontend is static HTML/CSS/JavaScript. Its authenticated backend runs in a Cloudflare Worker and a Durable Object; Universe records use D1, and Universe attachments use R2.
 
-This guide describes the source as of **Phase 7.17 (12 December 2026)**: 266 files, including 28 PNG assets. **Part 1** is the user guide: every feature of Taskitator on the web, where it is, how to use it step by step, and the rules and limits behind it. **Part 2** is the code and architecture guide. The source describes the app's behavior; live configuration, credentials and provider availability depend on the deployment. Older Part 2 sections describe the code as it was first inspected (commit `99b4282`, 5 November 2026) plus the phase notes that followed; where a statement and the current code differ, the code wins.
+This guide describes the source as of **Phase 7.17.1 (13 December 2026)**: 267 files, including 28 PNG assets. **Part 1** is the user guide: every feature of Taskitator on the web, where it is, how to use it step by step, and the rules and limits behind it. **Part 2** is the code and architecture guide. The source describes the app's behavior; live configuration, credentials and provider availability depend on the deployment. Older Part 2 sections describe the code as it was first inspected (commit `99b4282`, 5 November 2026) plus the phase notes that followed; where a statement and the current code differ, the code wins.
 
 ## Contents
 
@@ -57,7 +57,7 @@ Everything is free unless the table says otherwise. Pro comes from a Keyo licens
 | Hosted Taskitator AI (no key needed) | No | Yes, daily and 30-day allowance from the license |
 | Test your criteria (single task) | Yes, costs AI usage | Yes, credit estimate first |
 | Batch proof review (up to 20 tasks) | No | Yes |
-| Consecutive subtasks `{num==X}` and Auto create ranges | No | Yes |
+| Consecutive subtasks `{num==X}`, lists, ranges and parameters | No | Yes |
 | Study plans (create, edit, re-plan, import, Soft reschedule, Early Appearance) | No (existing plans: view, finish, delete) | Yes |
 | Pull from tomorrow | No | Yes |
 | Deadlines (Normal and Hard) | No (existing ones keep working and can be removed) | Yes |
@@ -81,7 +81,7 @@ Everything is free unless the table says otherwise. Pro comes from a Keyo licens
 | Proof per review | 1–5 files; 8 MB per photo, 30 MB per PDF; 40 MB in total including reference files |
 | Phone devices | Free 3, Pro 12 |
 | Study plan | 1–1,000 units, up to 365 study days, bonus 1–500; imported plans up to 500 units and 2 MB |
-| Auto create | 100 subtasks per entry; asks first above 20 |
+| Consecutive ranges | 1,000 subtasks per entry; asks first above 10 (above 5 with parameters) |
 | Universe | 20 members besides the owner; own 2; join 2 (Free) or 7 (Pro); proof files up to 3 per submission, 5 MiB each |
 | Username | 3–20 letters, numbers or underscores; unique, case does not matter |
 | Copilot name | 20 characters |
@@ -222,15 +222,15 @@ Settings → General → **Animations & effects** (last section, collapsed). Per
 - Low-memory devices and devices with the system "reduce motion" setting start in Reduced until you choose.
 - Animations can make Taskitator slower on older devices; choose Reduced or Static if it feels slow.
 
-### Auto create (Pro)
+### Consecutive ranges and parameters (Pro)
 
-Creates a numbered range of subtasks at once.
+Replaces Auto create (Phase 7.17.1). With **Consecutive {num==X}** ticked (Create Task → Quick Subtasks, or Task Details → Subtasks Under This Task):
 
-1. In Create Task (Quick Subtasks) or Task Details (Subtasks Under This Task), tick **Consecutive {num==X}**, then **Auto create {num==1-15}**.
-2. Type a title with a range, e.g. `Lesson {num==1-15}`, and press Enter or +.
-3. Skips go after underscores: `{num==1-15_5_7}` leaves out 5 and 7. A skip outside the range, or equal to the first or last number, is ignored.
+1. One at a time: `Lesson {num==1}`, Enter; the field refills with `Lesson {num==2}`.
+2. Lists and ranges: `{num==1,2,4-6,9,11-13}` creates 1, 2, 4, 5, 6, 9, 11, 12 and 13, in the order written.
+3. Parameters per part: `{num==1-10,[1-4:!1,@school_5-10:!3]}`. Parameters (`!priority`, `@tag`, `#project`, `$$`) are separated by commas; parts (one number or `a-b`) by an underscore. No spaces. On a conflict the first priority or project written wins for that number only.
 
-No 100 limit since Phase 7.17: up to 10 at once, 11–20 ask first, 21+ ask with a red warning (with per-part values: 5 / 6–10 / 11+); per-part values are described under Phase 7.17 changes. The range must go up. Without Auto create ticked, a range creates nothing (you get a hint). Each subtask keeps the surrounding text, so variables, criteria and `$$` work as usual. The **?** next to the subtask heading explains it with an example.
+Any mistake, or a priority or project that doesn't exist, keeps the text as one plain subtask. Up to 10 at once, 11–20 ask first, 21+ ask with a red warning (with parameters: 5 / 6–10 / 11+); at most 1,000 per entry. The old skip syntax (`{num==1-15_5_7}`) is gone. The **?** next to the subtask heading explains it with an example.
 
 ### Backup and restore
 
@@ -396,7 +396,7 @@ Settings → General → **Colour theme** (second-to-last section, collapsed). P
 2. Type a title with `{num==1}`, e.g. `Lesson {num==1}`, and press Enter.
 3. The field refills with `{num==2}`. Keep pressing Enter.
 
-Without Pro, add subtasks one at a time; existing numbered subtasks stay. For ranges see *Auto create*.
+Without Pro, add subtasks one at a time; existing numbered subtasks stay. For lists, ranges and parameters see *Consecutive ranges and parameters*.
 
 ### Copilot
 
@@ -2411,4 +2411,14 @@ Version/guard tables are part of the execution contract. A failed guard constrai
 - **Emergency Bypass**: 2 uses per logical day on top of 4 a week (server `pro:emergency:<user>` gains `day`/`day_used`; `BYPASS_DAILY_EXHAUSTED`). Every use counts: a plain window takes 1 daily + 1 weekly; deleting an AI-audited study plan takes 1 daily + 2 weekly (1 weekly if a window is open). A weekly reset no longer closes an open window.
 - **Scratchpad**: Extract All is local only: no AI, no key, no server; notes export exactly as written. The Worker refuses the old `notes` AI format. While notes are locked, an active Emergency Bypass allows Extract All only (notes stay unreadable; Delete All hidden).
 - Cache `taskitator-phase4-v95`. Tests: `phase717.test.js`, plus daily-cap tests in `security.test.js`.
+
+## Phase 7.17.1 changes
+
+- **Date words (title only), rewritten to the 7.17 list**: `today/tod`, `tomorrow/tom` (also `اليوم`, `غدا`, `بكرة`), weekdays (`sunday/sun` … `saturday/sat`, the next one after today), `next weekend` (first day of your weekend), `next week` (first day after it), `next month` (same date; no such date = text). Month in words: `10/jan/2026`, `10/jan`, `jan 10, 2026`, `jan 10`, `jan 10th`. Month in numbers: `10/1/2026`, `10/1`, read by the new **Number dates in task titles** setting (Settings → Day & week, `date_order`, European default). `jan` / `first of jan` = 1 January; `2027`, `first of 2027`, `2027 1st`, `2027 jan 1st` = that year (a bare year must be later than this year). Without a year: the next occurrence; a written year is kept. Not accepted: ISO `YYYY/MM/DD`, hyphens, `5 jan`, `tmr`, `next mon`.
+- **Date cards**: a card forms on the space after its last word and grows while the words still make one date (`jan` → `jan 10,` → `jan 10, 2026`); a word that doesn't fit (such as a second year) stays text. ✕ restores the words and the earlier due date inside a `.nlp-dismissed` span that never re-parses (not even as a smaller card) until a character in it changes; the next space after it makes the card again.
+- **`&&`**: the parent's date, in the title of a subtask (Create Task with a parent, Task Details parent picker) and in both quick subtask fields. No parent date = text. Create Task rows take the parent's date as saved.
+- **Quick subtasks**: no date words. Both fields now turn `!priority`, `#project`, `@tag`, `$$` and `&&` into cards on space (shown under the field); ✕ puts the text back; Enter adds the cards' tokens. A consecutive single number refills the field and keeps the cards. Both fields share one handler (`bindQuickSubtaskInput`).
+- **Consecutive** (Auto create removed): lists `{num==1,2,4-6}`, parameters `[a-b:p1,p2_c-d:p3]`, no spaces, first-wins conflicts, mistakes and unknown priorities or projects become one plain subtask (`consecutiveRange`). Confirmation tiers and the 1,000 cap stay. The `?` guide and Help explain it.
+- **Task Details**: subtasks added in the editor and not saved yet (including consecutive batches) have a ✕ to remove them.
+- Cache `taskitator-phase4-v96`. Tests: `phase7171.test.js`; `phase65.test.js` rewritten for the new consecutive rules.
 

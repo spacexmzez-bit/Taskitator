@@ -50,25 +50,26 @@ test('wiring: both quick fields parse through quickParse and keep raw text for t
     assert.match(components, /priority_id: quick\.priority \? quick\.priority\.id : host\.catalogs\.lowestPriority\(\)/);
     assert.match(components, /tags: quick\.tags\.slice\(\)/);
     assert.match(components, /const q = quickParse\(rawText\);/);
-    assert.match(components, /incrementConsecutiveNum\(rawSubInput\)/, 'the field refills from the raw text, tokens included');
+    // Phase 7.17.1: the field refills from its own text; its cards stay (their tokens are added on each Enter).
+    assert.match(components, /if \(input\.value === ''\) input\.value = SmartCriteriaEngine\.incrementConsecutiveNum\(text\);/);
+    assert.match(components, /const text = input\.value\.trim\(\), extra = chips\.tokens\(\);/);
 });
 test('wiring: the create modal keeps parsed values on the row and saves them with the subtask', () => {
     assert.match(components, /div\._quick = \{/);
     assert.match(components, /tags: \(qv\.tags \|\| \[\]\)\.slice\(\)/);
     assert.match(components, /priority_id: qv\.priority_id \|\| host\.catalogs\.lowestPriority\(\)/);
 });
-test('wiring: the quick fields parse only on Enter or +, their input listeners just bump the generation', () => {
-    for (const id of ['detailQuickSubtaskInput', 'createQuickSubtaskInput']) {
-        const m = components.match(new RegExp(id + "\\.addEventListener\\('input', \\(\\) => \\{([^}]*)\\}\\);"));
-        assert.ok(m, id + ' has an input listener');
-        assert.match(m[1], /_quickGeneration/);
-        assert.ok(!/parseQuick|quickParse|resolveToken|insertChip/.test(m[1]), id + ' does not parse while typing');
-    }
+test('wiring: the quick fields make cards on space (Phase 7.17.1); their input listener just bumps the generation', () => {
+    const m = components.match(/input\.addEventListener\('input', \(\) => \{([^}]*)\}\);/);
+    assert.ok(m, 'the shared handler has an input listener');
+    assert.match(m[1], /_quickGeneration/);
+    assert.ok(!/parseQuick|quickParse|resolveToken|insertChip/.test(m[1]), 'typing itself does not parse');
+    assert.match(components, /const chips = detailQuickSubtaskInput\._quickChips = quickInputChips\(detailQuickSubtaskInput, document\.getElementById\('detailQuickSubtaskChips'\)/);
+    assert.match(components, /const chips = createQuickSubtaskInput\._quickChips = quickInputChips\(createQuickSubtaskInput, document\.getElementById\('createQuickSubtaskChips'\)/);
 });
-test('wiring: detail rows draw removable chips; ticking Consecutive and Auto create fills the field once', () => {
+test('wiring: detail rows draw removable chips; ticking Consecutive fills the field once (Auto create is gone)', () => {
     assert.match(components, /window\.TaskitatorQuickChips\(child,/);
     assert.match(components, /' \{num==1\}'/);
-    assert.match(components, /\{num==\$\{x\}-\$\{Number\(x\) \+ 4\}\}/);
     assert.match(components, /bindConsecutiveToggle\('createConsecutiveToggle', 'createConsecutiveNotice', 'createQuickSubtaskInput'\)/);
-    assert.match(components, /bindAutoCreateToggle\('detailAutoCreateToggle', 'detailConsecutiveToggle', 'detailConsecutiveNotice', 'detailQuickSubtaskInput'\)/);
+    assert.doesNotMatch(components, /bindAutoCreateToggle/);
 });

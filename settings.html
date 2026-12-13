@@ -2,7 +2,7 @@
 <!DOCTYPE html>
 <html lang="en" class="auth-pending">
 <head>
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-Lika1yOUTIxsAidncb/eCKAnQMi4pOohKlM6YFialds=' https://*.clerk.accounts.com https://*.clerk.com https://clerk.mazendev.com https://challenges.cloudflare.com; script-src-attr 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://img.clerk.com; font-src 'self' data: https://*.clerk.accounts.com https://*.clerk.com https://clerk.mazendev.com https://challenges.cloudflare.com; connect-src 'self' https://taskitator-sync.spacexmzez.workers.dev https://*.protect.clerk.com:* https://clerk-telemetry.com https://*.clerk-telemetry.com https://*.clerk.accounts.com https://*.clerk.com https://clerk.mazendev.com https://challenges.cloudflare.com; frame-src https://*.clerk.accounts.com https://*.clerk.com https://clerk.mazendev.com https://challenges.cloudflare.com; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self' https://*.clerk.accounts.com https://*.clerk.com https://clerk.mazendev.com https://challenges.cloudflare.com; upgrade-insecure-requests">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-OtcX1ZJqbv8n6B3eEEpfA0ykqhz2OlasD1M4giHMerw=' https://*.clerk.accounts.com https://*.clerk.com https://clerk.mazendev.com https://challenges.cloudflare.com; script-src-attr 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://img.clerk.com; font-src 'self' data: https://*.clerk.accounts.com https://*.clerk.com https://clerk.mazendev.com https://challenges.cloudflare.com; connect-src 'self' https://taskitator-sync.spacexmzez.workers.dev https://*.protect.clerk.com:* https://clerk-telemetry.com https://*.clerk-telemetry.com https://*.clerk.accounts.com https://*.clerk.com https://clerk.mazendev.com https://challenges.cloudflare.com; frame-src https://*.clerk.accounts.com https://*.clerk.com https://clerk.mazendev.com https://challenges.cloudflare.com; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self' https://*.clerk.accounts.com https://*.clerk.com https://clerk.mazendev.com https://challenges.cloudflare.com; upgrade-insecure-requests">
 <style>.auth-pending body > :not(#authLoadingStatus){visibility:hidden}</style>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -432,6 +432,14 @@
                     </div>
                 </div>
                 <p class="setting-hint" id="workweekCalcNotice"></p>
+                <div class="form-group">
+                    <label for="dateOrderSelect">Number dates in task titles</label>
+                    <select id="dateOrderSelect" aria-describedby="dateOrderHint">
+                        <option value="eu">European: day/month (10/1 = 10 January)</option>
+                        <option value="us">American: month/day (1/10 = 10 January)</option>
+                    </select>
+                    <p class="setting-hint" id="dateOrderHint">Only for dates written in numbers. Month names work either way (10/jan, jan 10).</p>
+                </div>
             </div>
 
             <!-- Phase 7.0: streak free days (points.js). Saved with Save changes; the Worker applies a change from next week. -->
@@ -919,6 +927,7 @@ const activeUsernameDisplay = document.getElementById('activeUsernameDisplay');
 const weekendStartSelect = document.getElementById('weekendStartSelect');
 const weekendEndSelect = document.getElementById('weekendEndSelect');
 const dayStartHourSelect = document.getElementById('dayStartHourSelect');
+const dateOrderSelect = document.getElementById('dateOrderSelect');
 const breakCycleNotice = document.getElementById('breakCycleNotice');
 const breakPlanningStatusBadge = document.getElementById('breakPlanningStatusBadge');
 const syncWordBadge = document.getElementById('syncWordBadge');
@@ -1392,6 +1401,7 @@ function loadSettings() {
     renderStreakFree(settings);
     renderStreakMode(settings);
     if (dayStartHourSelect) dayStartHourSelect.value = settings.day_start_hour !== undefined ? String(settings.day_start_hour) : '0';
+    if (dateOrderSelect) dateOrderSelect.value = settings.date_order === 'us' ? 'us' : 'eu';
 
     // Load or initialize tags
     if (Array.isArray(settings.custom_tags) && settings.custom_tags.length > 0) {
@@ -1442,6 +1452,7 @@ async function saveSettings(silent = false) {
     // Phase 7.2: only stored once chosen; default loose.
     if (streakModeGroup && (streakModeExplicit || settings.streak_mode !== undefined)) settings.streak_mode = streakModeValue();
     settings.day_start_hour = isNaN(chosenDayStart) ? 0 : chosenDayStart;
+    if (dateOrderSelect) settings.date_order = dateOrderSelect.value === 'us' ? 'us' : 'eu';
 
     // Attach updated registries
     settings.custom_tags = [...activeTags];
@@ -1682,7 +1693,7 @@ streakModeGroup?.addEventListener('change', async e => {
     streakFreeLimit();
 }));
 
-[soundEffectsToggle, hapticsToggle, copilotNameInput, strictCriteriaToggle, autoPageRefreshToggle, weekendStartSelect, weekendEndSelect, dayStartHourSelect].forEach(el => {
+[soundEffectsToggle, hapticsToggle, copilotNameInput, strictCriteriaToggle, autoPageRefreshToggle, weekendStartSelect, weekendEndSelect, dayStartHourSelect, dateOrderSelect].forEach(el => {
     if (el) {
         el.addEventListener('input', markUnsaved);
         el.addEventListener('change', markUnsaved);

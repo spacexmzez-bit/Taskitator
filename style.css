@@ -6189,28 +6189,8 @@ html[data-shell="study-plans"] .top-navbar #emergencyTriggerBtn { display: none;
 .lab-wrap .lab-card[data-side=b] textarea:focus { border-color: var(--lab-b); }
 
 
-/* Phase 6.5: Auto create pops down under Consecutive; "?" panel explains both. */
+/* Phase 6.5 "?" panel for Consecutive (Auto create removed in Phase 7.17.1). */
 .consec-title-wrap { display: flex; align-items: center; gap: 8px; }
-.auto-create-wrap { display: grid; grid-template-rows: 1fr; }
-.auto-create-inner { min-height: 0; overflow: hidden; display: flex; justify-content: flex-end; padding-block: 2px 8px; }
-.auto-create-label { padding-inline-start: 10px; border-inline-start: 2px solid var(--border-color); }
-@supports selector(:has(*)) {
-    .auto-create-wrap {
-        grid-template-rows: 0fr;
-        opacity: 0;
-        transform: translateY(-6px);
-        visibility: hidden;
-        transition: grid-template-rows .2s ease, opacity .2s ease, transform .2s ease, visibility 0s linear .2s;
-    }
-    .form-group:has(#createConsecutiveToggle:checked) > .auto-create-wrap,
-    .form-group:has(#detailConsecutiveToggle:checked) > .auto-create-wrap {
-        grid-template-rows: 1fr;
-        opacity: 1;
-        transform: none;
-        visibility: visible;
-        transition-delay: 0s;
-    }
-}
 .consec-help { animation: consecHelpIn .18s ease-out; }
 .consec-help[hidden] { display: none; }
 .consec-help .consec-steps { margin: 0 0 8px; padding-inline-start: 18px; }
@@ -6223,7 +6203,6 @@ html[data-shell="study-plans"] .top-navbar #emergencyTriggerBtn { display: none;
 .consec-demo-out span.is-skip { text-decoration: line-through; opacity: .5; }
 @keyframes consecHelpIn { from { opacity: 0; transform: translateY(-6px); } }
 @media (prefers-reduced-motion: reduce) {
-    .auto-create-wrap { transition: none !important; }
     .consec-help { animation: none; }
 }
 
@@ -6612,3 +6591,9 @@ html[data-shell]:not([data-shell="calendar"]) #calBatchBar { display: none !impo
 /* Phase 7.17: shown under the lock banner while an Emergency Bypass allows Extract All only. */
 .escrow-bypass-note { margin: -4px 0 12px; font-size: 0.78rem; color: #fca5a5; line-height: 1.4; }
 .escrow-bypass-note[hidden] { display: none; }
+
+/* Phase 7.17.1: chips under the quick subtask fields (cards on space). */
+.quick-input-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.quick-input-chips[hidden] { display: none; }
+.detail-sub-remove { flex: none; background: none; border: 1px solid var(--border-color); color: var(--text-muted); border-radius: 6px; padding: 2px 8px; cursor: pointer; font-size: .8rem; }
+.detail-sub-remove:hover { color: #ef4444; border-color: #ef4444; }
